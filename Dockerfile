@@ -20,6 +20,7 @@ COPY portal ./portal
 COPY shared ./shared
 COPY sites/restaurant ./sites/restaurant
 COPY sites/employee ./sites/employee
+COPY sites/support ./sites/support
 COPY scripts ./scripts
 COPY gunicorn.conf.py .
 COPY docker-entrypoint.sh .

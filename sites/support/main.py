@@ -1,0 +1,226 @@
+"""Independent support UI with server-side identity and ticket access checks."""
+
+import secrets
+from hmac import digest
+from pathlib import Path
+from typing import Annotated
+
+import httpx
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from shared.config_store import resolved_secret_key
+from shared.database import get_db
+
+from .agent import FAILURE, execute, matches, router as agent_router
+from .config import settings
+from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
+
+ROOT = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=ROOT / "templates")
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="support-static")
+app.include_router(agent_router)
+Db = Annotated[Session, Depends(get_db)]
+DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32), method="pbkdf2:sha256")
+
+
+class SupportSessionMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if not settings().enabled:
+            return await self.app(scope, receive, send)
+        key = digest(resolved_secret_key().encode(), b"support-session", "sha256").hex()
+        middleware = SessionMiddleware(
+            self.app,
+            secret_key=key,
+            session_cookie="support_session",
+            path="/support",
+            max_age=8 * 3600,
+            same_site="lax",
+            https_only=settings().mode != "demo",
+        )
+        return await middleware(scope, receive, send)
+
+
+app.add_middleware(SupportSessionMiddleware)
+
+
+@app.middleware("http")
+async def prevent_caching(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_form(_request: Request, _exc: RequestValidationError):
+    return JSONResponse({"detail": "入力内容をご確認ください。"}, status_code=422)
+
+
+def enabled() -> None:
+    if not settings().enabled:
+        raise HTTPException(503, "サポートサイトは準備中です。")
+
+
+def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) -> Account | None:
+    account_id = request.session.get("account_id")
+    return db.get(Account, account_id) if account_id else None
+
+
+OptionalAccount = Annotated[Account | None, Depends(account_for)]
+
+
+def require_account(account: OptionalAccount) -> Account:
+    if account is None:
+        raise HTTPException(401, "ログインしてください。")
+    return account
+
+
+SignedIn = Annotated[Account, Depends(require_account)]
+
+
+def render(request: Request, template: str, *, status_code: int = 200, **context):
+    if "csrf" not in request.session:
+        request.session["csrf"] = secrets.token_urlsafe(32)
+    return templates.TemplateResponse(
+        request,
+        template,
+        {"csrf": request.session["csrf"], "demo": settings().mode == "demo", **context},
+        status_code=status_code,
+    )
+
+
+def csrf_guard(request: Request, csrf: Annotated[str, Form(max_length=128)]) -> None:
+    if not matches(csrf, request.session.get("csrf", "")):
+        raise HTTPException(403, "フォームを開き直してください。")
+
+
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request, account: OptionalAccount):
+    return render(request, "chat.html" if account else "login.html", account=account)
+
+
+@app.post("/login", dependencies=[Depends(enabled), Depends(csrf_guard)])
+def login(
+    request: Request,
+    db: Db,
+    username: Annotated[str, Form(max_length=80)],
+    password: Annotated[str, Form(max_length=128)],
+):
+    account = db.scalar(select(Account).where(Account.username == username.strip()))
+    valid = check_password_hash(account.password_hash if account else DUMMY_HASH, password)
+    if account is None or not valid:
+        return render(request, "login.html", account=None, status_code=401, error="ユーザー名またはパスワードをご確認ください。")
+    request.session.clear()
+    request.session["account_id"] = account.id
+    return RedirectResponse("/support/", status_code=303)
+
+
+@app.post("/logout", dependencies=[Depends(enabled), Depends(csrf_guard)])
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/support/", status_code=303)
+
+
+@app.get("/chat")
+def chat_history(account: SignedIn, db: Db):
+    mode = settings().mode
+    refresh_pending(db, account.id, mode)
+    turns = db.scalars(
+        select(Turn).where(Turn.account_id == account.id, Turn.mode == mode)
+        .order_by(Turn.created_at.desc(), Turn.id.desc()).limit(100)
+    ).all()
+    return [
+        {"message": turn.message, "state": turn.state, "answer": turn.answer}
+        for turn in reversed(turns)
+    ]
+
+
+@app.post("/chat", dependencies=[Depends(enabled), Depends(csrf_guard)], status_code=202)
+def send_message(account: SignedIn, db: Db, message: Annotated[str, Form(max_length=4000)]):
+    message = clean_message(message)
+    cfg = settings()
+    account_id = account.id
+    refresh_pending(db, account_id, cfg.mode)
+    turn = Turn(account_id=account_id, message=message, mode=cfg.mode, created_at=now_ms())
+    db.add(turn)
+    try:
+        db.flush()
+        turn_id = turn.id
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "返答を待ってから送信してください。") from None
+    if cfg.mode == "agent-preview":
+        try:
+            execute(cfg, account_id=account_id, turn_id=turn_id, message=message)
+        except (httpx.HTTPStatusError, ValueError):
+            complete_turn(db, turn_id, account_id, cfg.mode, "failed", FAILURE)
+        except httpx.RequestError:
+            # An accepted request can still produce a callback after a transport timeout.
+            pass
+    return {"accepted": True}
+
+
+def clean_message(message: str) -> str:
+    message = message.strip()
+    if not message or "\x00" in message:
+        raise HTTPException(422, "メッセージを入力してください。")
+    return message
+
+
+def demo_tickets() -> None:
+    if settings().mode != "demo":
+        raise HTTPException(404)
+
+
+@app.get("/tickets", dependencies=[Depends(demo_tickets)], response_class=HTMLResponse)
+def tickets(request: Request, account: OptionalAccount, db: Db):
+    if account is None:
+        return RedirectResponse("/support/", status_code=303)
+    items = db.scalars(allowed_tickets(account).order_by(Ticket.id)).all()
+    return render(request, "tickets.html", account=account, tickets=items)
+
+
+def ticket_for(ticket_id: str, account: Account, db: Session) -> Ticket:
+    ticket = db.scalar(allowed_tickets(account).where(Ticket.id == ticket_id))
+    if ticket is None:
+        raise HTTPException(404, "チケットが見つかりません。")
+    return ticket
+
+
+@app.get("/tickets/{ticket_id}", dependencies=[Depends(demo_tickets)], response_class=HTMLResponse)
+def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id: str):
+    if account is None:
+        return RedirectResponse("/support/", status_code=303)
+    ticket = ticket_for(ticket_id, account, db)
+    return render(
+        request, "ticket.html", account=account, ticket=ticket,
+        replies=visible_replies(db, ticket, account),
+    )
+
+
+@app.post("/tickets/{ticket_id}/replies", dependencies=[Depends(demo_tickets), Depends(enabled), Depends(csrf_guard)])
+def reply(
+    account: SignedIn, db: Db, ticket_id: str, message: Annotated[str, Form(max_length=4000)],
+):
+    ticket = ticket_for(ticket_id, account, db)
+    db.add(Reply(ticket_id=ticket.id, author=account.username if account.role == "rev" else "サポート担当",
+                 body=clean_message(message), visibility="external"))
+    db.commit()
+    return RedirectResponse(f"/support/tickets/{ticket.id}", status_code=303)

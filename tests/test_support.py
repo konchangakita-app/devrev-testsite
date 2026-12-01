@@ -1,0 +1,174 @@
+"""Use an isolated SQLite database and simulate the DevRev transport."""
+
+import base64
+import json
+import os
+import re
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from hmac import digest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+TEMP = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = f"sqlite:///{Path(TEMP.name) / 'support.db'}"
+os.environ["DEMO_GATE_ENABLED"] = "false"
+os.environ["SUPPORT_MODE"] = "demo"
+
+from app.main import app  # noqa: E402
+from shared.database import SessionLocal  # noqa: E402
+from sites.support.config import settings  # noqa: E402
+from sites.support.setup import seed_demo  # noqa: E402
+from sites.support.store import Turn  # noqa: E402
+
+
+def csrf(response):
+    return re.search(r'name="csrf" value="([^"]+)"', response.text)[1]
+
+
+def login(client, username):
+    token = csrf(client.get("/support/"))
+    result = client.post(
+        "/support/login",
+        data={"csrf": token, "username": username, "password": "support-demo-2026"},
+        follow_redirects=False,
+    )
+    assert result.status_code == 303, result.text
+    return csrf(client.get("/support/"))
+
+
+class SupportTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        seed_demo()
+
+    def setUp(self):
+        self.client = TestClient(app, base_url="https://testserver")
+
+    def tearDown(self):
+        self.client.close()
+
+    def test_mounts_and_assets(self):
+        for path in ("/", "/health", "/restaurant/health", "/employee/health", "/support/", "/support/static/chat.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_login_csrf_logout_and_anonymous_permissions(self):
+        self.assertEqual(self.client.get("/support/chat").status_code, 401)
+        self.assertEqual(self.client.get("/support/tickets", follow_redirects=False).status_code, 303)
+        form = {"username": "customer-a", "password": "wrong-password"}
+        self.assertEqual(self.client.post("/support/login", data={**form, "csrf": "wrong"}).status_code, 403)
+        response = self.client.post("/support/login", data={**form, "csrf": csrf(self.client.get("/support/"))})
+        self.assertEqual(response.status_code, 401)
+        token = login(self.client, "customer-a")
+        self.assertIn("メッセージ", self.client.get("/support/").text)
+        self.assertEqual(self.client.post("/support/logout", data={"csrf": token}).status_code, 200)
+        self.assertEqual(self.client.get("/support/chat").status_code, 401)
+
+    def test_rev_tickets_and_replies_are_scoped(self):
+        token = login(self.client, "customer-a")
+        listing = self.client.get("/support/tickets").text
+        self.assertIn("DEMO-101", listing)
+        for ticket in ("DEMO-102", "DEMO-103", "DEMO-104"):
+            self.assertNotIn(ticket, listing)
+            self.assertEqual(self.client.get(f"/support/tickets/{ticket}").status_code, 404)
+            response = self.client.post(f"/support/tickets/{ticket}/replies", data={"csrf": token, "message": "拒否確認"})
+            self.assertEqual(response.status_code, 404)
+        detail = self.client.get("/support/tickets/DEMO-101")
+        self.assertNotIn("社内メモ", detail.text)
+        self.assertNotIn("demo-dev-a", detail.text)
+        self.assertIn("no-store", detail.headers["cache-control"])
+        path = "/support/tickets/DEMO-101/replies"
+        self.assertEqual(self.client.post(path, data={"csrf": "wrong", "message": "拒否確認"}).status_code, 403)
+        result = self.client.post(path, data={"csrf": token, "message": "<b>返信テスト</b>", "visibility": "internal"})
+        self.assertIn("&lt;b&gt;返信テスト&lt;/b&gt;", result.text)
+        self.assertNotIn("<b>返信テスト</b>", result.text)
+
+    def test_dev_ticket_permissions_cover_assignment_and_team(self):
+        token = login(self.client, "staff-a")
+        listing = self.client.get("/support/tickets").text
+        for ticket in ("DEMO-101", "DEMO-103", "DEMO-104"):
+            self.assertIn(ticket, listing)
+            self.assertEqual(self.client.get(f"/support/tickets/{ticket}").status_code, 200)
+        self.assertNotIn("DEMO-102", listing)
+        self.assertEqual(self.client.get("/support/tickets/DEMO-102").status_code, 404)
+        self.assertEqual(self.client.post(
+            "/support/tickets/DEMO-102/replies", data={"csrf": token, "message": "拒否確認"}
+        ).status_code, 404)
+        detail = self.client.get("/support/tickets/DEMO-103").text
+        for text in ("社内メモ", "demo-dev-b", "窓口"):
+            self.assertIn(text, detail)
+
+    def test_chat_state_and_isolation(self):
+        token = login(self.client, "customer-a")
+        with patch("sites.support.store.time") as store_clock:
+            store_clock.time.return_value = 1000
+            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "予約の相談"}).status_code, 202)
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "pending")
+            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "重複送信"}).status_code, 409)
+        with patch("sites.support.store.time") as store_clock:
+            store_clock.time.return_value = 1003
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "answered")
+            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "失敗テスト"}).status_code, 202)
+        with patch("sites.support.store.time") as store_clock:
+            store_clock.time.return_value = 1006
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
+        with TestClient(app, base_url="https://testserver") as other:
+            login(other, "customer-b")
+            self.assertEqual(other.get("/support/chat").json(), [])
+
+    def test_agent_transport_progress_terminal_and_signed_webhook(self):
+        with patch.dict(os.environ, {
+            "SUPPORT_MODE": "agent-preview",
+            "SUPPORT_AGENT_ID": "demo-agent",
+            "SUPPORT_AGENT_TOKEN": "test-token",
+            "SUPPORT_WEBHOOK_ID": "demo-webhook",
+            "SUPPORT_WEBHOOK_SECRET": "test-secret",
+        }), patch("sites.support.config.is_sqlite_database", return_value=False), patch(
+            "sites.support.agent.httpx.post"
+        ) as outbound:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            token = login(self.client, "customer-a")
+            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "接続試験"}).status_code, 202)
+            request = outbound.call_args.kwargs
+            self.assertEqual(request["headers"]["Authorization"], "Bearer test-token")
+            self.assertEqual(request["json"]["event"]["input_message"]["message"], "接続試験")
+            self.assertEqual(request["json"]["webhook_target"]["webhook"], "demo-webhook")
+            path = "/support/webhooks/devrev"
+            event = {
+                "webhook_id": "demo-webhook",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "payload": {"type": "ai_agent_response", "ai_agent_response": {
+                    "agent": "demo-agent",
+                    "agent_response": "progress",
+                    "session_object": request["json"]["session_object"],
+                    "client_metadata": request["json"]["client_metadata"],
+                }},
+            }
+
+            def deliver():
+                raw = json.dumps(event).encode()
+                signature = base64.b64encode(digest(b"test-secret", raw, "sha256")).decode()
+                with patch.dict(os.environ, {"DEMO_GATE_ENABLED": "true"}):
+                    return self.client.post(path, content=raw, headers={"X-DevRev-Signature": signature})
+
+            self.assertEqual(self.client.post(path, json=event).status_code, 403)
+            self.assertEqual(deliver().status_code, 200)
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "pending")
+            data = event["payload"]["ai_agent_response"]
+            data.update(agent_response="message", message="テスト応答")
+            self.assertEqual(deliver().status_code, 200)
+            data["message"] = "二重配信による上書き"
+            self.assertEqual(deliver().status_code, 200)
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["answer"], "テスト応答")
+            event["timestamp"] = "2000-01-01T00:00:00Z"
+            self.assertEqual(deliver().status_code, 400)
+            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "応答待ち"}).status_code, 202)
+            self.assertEqual(outbound.call_args.kwargs["json"]["session_object"], request["json"]["session_object"])
+            with SessionLocal.begin() as db:
+                db.get(Turn, outbound.call_args.kwargs["json"]["client_metadata"]["turn_id"]).created_at = 0
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")

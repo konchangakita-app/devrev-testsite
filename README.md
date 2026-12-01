@@ -7,6 +7,7 @@ KON グループ（架空）を題材にした **DevRev サンプルサイト群
 | `/` | ポータル（サイト一覧） |
 | `/restaurant/` | お客様向けレストラン予約デモ |
 | `/employee/` | 社内向けヘルプ（記事・検索・社員 PLuG） |
+| `/support/` | 独自のサポート会話・チケット（[ローカル検証手順](docs/support.md)） |
 
 ## 設計方針
 
@@ -88,6 +89,7 @@ app/                 # ルート FastAPI（マウント・ポータル）
 portal/              # GET / ポータル
 sites/restaurant/    # レストラン予約デモ
 sites/employee/      # 社内向けヘルプ
+sites/support/       # 独自サポートサイト
 docs/DESIGN.md       # 設計方針（唯一の正）
 ```
 

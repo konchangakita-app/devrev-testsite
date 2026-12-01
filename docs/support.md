@@ -1,0 +1,57 @@
+# 独自サポートサイト
+
+既存の FastAPI に `/support/` をマウントしています。ローカルデモでは、ログイン直後の画面で会話を開始し、「チケット」から一覧、詳細と返信に進めます。
+
+## ローカル起動
+
+リポジトリのルートで実行します。既存サイトが使う接続先を上書きし、一時ディレクトリの SQLite を使います。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+export SUPPORT_DEMO_DIR="$(mktemp -d)"
+export DATABASE_URL="sqlite:///${SUPPORT_DEMO_DIR}/support.db"
+export DEMO_GATE_ENABLED=false SUPPORT_MODE=demo
+python -m sites.support.setup demo
+uvicorn app.main:app --host 127.0.0.1 --port 5020
+```
+
+[サポートページ](http://127.0.0.1:5020/support/) のデモ用パスワードは各ユーザー共通の `support-demo-2026` です。普通に送信すると処理中からテスト応答に切り替わり、`失敗テスト` と送ると失敗表示になります。
+
+| ユーザー名 | 役割 | 閲覧できるデモチケット |
+|---|---|---|
+| `customer-a` | Rev | DEMO-101 |
+| `customer-b` | Rev | DEMO-102、DEMO-104 |
+| `staff-a` | Dev | DEMO-101、DEMO-103、DEMO-104 |
+| `staff-b` | Dev | DEMO-102、DEMO-103、DEMO-104 |
+
+```bash
+python -m unittest discover -s tests -p 'test_support.py' -v
+```
+
+テストは独自の一時 DB を使用し、DevRev への HTTP はテスト用に差し替えます。
+
+## 環境変数
+
+| 変数 | 用途 |
+|---|---|
+| `SUPPORT_MODE` | 既定は `disabled`。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
+| `DATABASE_URL` | ローカルの専用 SQLite、または接続確認用 PostgreSQL |
+| `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
+| `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
+| `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と HMAC 署名鍵 |
+| `SUPPORT_WEBHOOK_VERIFY_KEY` | 初回登録の間だけ、DevRev に登録する `x-api-key` の共有値。署名鍵を設定した後は署名を使用 |
+
+セッション署名には既存の DB 管理の共通鍵から導出したサポート専用鍵を使います。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
+
+## 接続確認と投稿確認
+
+1. **接続確認は明示承認後に行う。** テスト組織、テストデータ専用の CX エージェント、分離した PostgreSQL と HTTPS プレビューを用意する。エージェントが扱うデータと実行できる処理を確認する。テストアカウントは `python -m sites.support.setup add-account <username> <rev|dev> <DevRev-user-DON>` で登録し、対話入力でパスワードを設定する。
+2. `POST /support/webhooks/devrev` を `ai_agent_response` で登録し、チャレンジが通ったら Webhook ID と署名鍵を設定する。対象組織での API 経路、必要なトークン種別・スコープ、イベントの外側の JSON と署名の形式を確認する。同じ `session_object` で複数回送信し、返答が履歴に残ること、Vercel の別リクエストから処理状態を読めることを確かめる。チャット履歴はサイトの DB に保存する。DevRev のサポート Conversation やチケットへの連動は別途確認する。
+3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。現在のチケット実装はローカルデモ専用。
+4. **投稿は読み取りとは別の明示承認後に行う。** テストチケットに対し `timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
+
+[Agents async API ガイド](https://developer.devrev.ai/beta/guides/agents-async-api) · [ベータリファレンス](https://developer.devrev.ai/beta/api-reference/ai-agents/ai-agent-events-execute-async) · [Webhook](https://developer.devrev.ai/guides/webhooks)
+
+[チケット一覧](https://developer.devrev.ai/beta/api-reference/works/list) · [チケット詳細](https://developer.devrev.ai/beta/api-reference/works/get) · [返信一覧](https://developer.devrev.ai/beta/api-reference/timeline-entries/list) · [返信作成](https://developer.devrev.ai/api-reference/timeline-entries/create)

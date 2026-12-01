@@ -1,0 +1,122 @@
+"""Opt-in DevRev agent transport and signed callback handling."""
+
+import base64
+import json
+import secrets
+import time
+from datetime import datetime
+from hmac import digest
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from shared.database import get_db
+
+from .config import SupportSettings, settings
+from .store import complete_turn
+
+router = APIRouter()
+FAILURE = "エージェントの処理に失敗しました。時間をおいてもう一度お試しください。"
+
+
+def execute(cfg: SupportSettings, *, account_id: str, turn_id: str, message: str) -> None:
+    if not (cfg.agent_token and cfg.agent_id and cfg.webhook_id and cfg.webhook_secret):
+        raise ValueError("Incomplete agent configuration")
+    prefix = "/internal" if cfg.agent_route == "internal" else ""
+    response = httpx.post(
+        f"https://api.devrev.ai{prefix}/ai-agents.events.execute-async",
+        headers={"Authorization": f"Bearer {cfg.agent_token}"},
+        json={
+            "agent": cfg.agent_id,
+            "event": {"input_message": {"message": message}},
+            "session_object": account_id,
+            "target": "webhook_target",
+            "webhook_target": {"webhook": cfg.webhook_id},
+            "client_metadata": {"turn_id": turn_id, "conversation_id": account_id},
+        },
+        timeout=5.0,
+    )
+    response.raise_for_status()
+
+
+def matches(provided: str, expected: str) -> bool:
+    return bool(expected) and secrets.compare_digest(provided.encode(), expected.encode())
+
+
+def check_event(headers, body: bytes, cfg: SupportSettings) -> dict:
+    signature = headers.get("x-devrev-signature", "")
+    mac = digest(cfg.webhook_secret.encode(), body, "sha256")
+    signed = bool(cfg.webhook_secret) and (
+        matches(signature, mac.hex()) or matches(signature, base64.b64encode(mac).decode())
+    )
+    verify_key = matches(headers.get("x-api-key", ""), cfg.webhook_verify_key)
+    if not signed and not verify_key:
+        raise HTTPException(403)
+    try:
+        event = json.loads(body)
+        timestamp = datetime.fromisoformat(event["timestamp"])
+        if timestamp.tzinfo is None or abs(time.time() - timestamp.timestamp()) > 300:
+            raise ValueError
+    except (TypeError, ValueError, KeyError, OverflowError):
+        raise HTTPException(400, "Invalid webhook event") from None
+
+    payload = event.get("payload", event)
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Invalid webhook payload")
+    webhook_id = event.get("webhook_id", payload.get("webhook_id"))
+    if payload.get("type") == "verify" and verify_key and not cfg.webhook_secret:
+        # Bootstrap uses the configured custom header before the signing secret is installed.
+        if cfg.webhook_id and webhook_id != cfg.webhook_id:
+            raise HTTPException(403)
+    elif not signed or not cfg.webhook_id or webhook_id != cfg.webhook_id:
+        raise HTTPException(403)
+    return payload
+
+
+def receive(db: Session, payload: dict, cfg: SupportSettings) -> dict:
+    if payload.get("type") == "verify":
+        verify = payload.get("verify")
+        challenge = verify.get("challenge") if isinstance(verify, dict) else None
+        if not isinstance(challenge, str) or not challenge or len(challenge) > 512:
+            raise HTTPException(400, "Invalid verification challenge")
+        return {"challenge": challenge}
+
+    event = payload.get("ai_agent_response")
+    if payload.get("type") != "ai_agent_response" or not isinstance(event, dict):
+        raise HTTPException(400, "Invalid agent event")
+    metadata = event.get("client_metadata")
+    if not isinstance(metadata, dict) or event.get("agent") != cfg.agent_id:
+        raise HTTPException(400, "Invalid agent event")
+    turn_id = metadata.get("turn_id")
+    account_id = metadata.get("conversation_id")
+    if (
+        not isinstance(turn_id, str) or len(turn_id) != 32
+        or not isinstance(account_id, str) or len(account_id) != 32
+        or event.get("session_object") != account_id
+    ):
+        raise HTTPException(400, "Invalid conversation reference")
+
+    kind = event.get("agent_response")
+    if kind == "message" and isinstance(event.get("message"), str):
+        complete_turn(db, turn_id, account_id, cfg.mode, "answered", event["message"][:16000])
+    elif kind == "error":
+        complete_turn(db, turn_id, account_id, cfg.mode, "failed", FAILURE)
+    elif kind != "progress":
+        raise HTTPException(400, "Unsupported agent response")
+    return {"ok": True}
+
+
+@router.post("/webhooks/devrev")
+async def webhook(request: Request, db: Session = Depends(get_db)):
+    cfg = settings()
+    if not cfg.enabled or cfg.mode != "agent-preview":
+        raise HTTPException(404)
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 256_000:
+            raise HTTPException(413)
+    payload = check_event(request.headers, bytes(body), cfg)
+    return await run_in_threadpool(receive, db, payload, cfg)
