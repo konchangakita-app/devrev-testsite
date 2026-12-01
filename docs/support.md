@@ -63,12 +63,19 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 4. **投稿は読み取りとは別の明示承認後に行う。** テストチケットに対し `timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
 
 
+## DevRev Conversation への履歴保存の検証（2026-12-02）
+
+- `conversation-preview` の Vercel Preview でログインし、同じ会話で質問を 2 回送信した。都道府県名を省いた追質問でも京都を引き継いだ。
+- 新しいブラウザセッションで再ログインし、2 往復分を再取得できた。テスト組織 `kon-testtest-111` の `CONV-66` を直接読み、質問と返答の 4 件が非公開コメントとして画面と一致することを確認した。別の Rev アカウントの履歴は空だった。
+- Rev の 2 アカウントはそれぞれ `TKT-107` と `TKT-12` を閲覧でき、互いのチケットの詳細は 404 だった。担当 Dev は `TKT-105` の担当情報と社内メモを閲覧できた。プレビューに返信フォームは表示されなかった。
+- 外部 DB の追加は不要だった。会話ログは DevRev のテスト Conversation に残し、チケットの書き込みと既存本番のデプロイ・設定変更は行っていない。
+
 ## 接続検証の結果（2026-12-02）
 
 - `kon-testtest-111` のテスト用 CX エージェントに対し、`POST /ai-agents.events.execute-async` が 200 を返した。独立した Vercel プレビューで署名チャレンジと `progress`、`message`、`suggestions` を受信した。署名は Base64 でデコードした鍵を使い、受信した本文の HMAC-SHA256 を Base64 に変換して照合した。
 - 京都を伝えた会話に都道府県名を省略して追質問すると京都を引き継いだ。同じ追質問を新しい会話に送ると京都は出なかった。サポート Conversation は対象エージェントと実行時刻で検索した範囲で 0 件だった。検証用の受信処理は外部 DB を使用しなかった。
 - 実データで Rev の依頼者本人と Dev の担当者が閲覧でき、別ユーザーは一覧から除外され、詳細が 404 になることを確認した。Rev は外部公開コメントのみ取得できた。チーム所属の分岐は自動テストで検証した。テスト組織のグループ 9 件に対応するチーム担当チケットは取得できなかった。
-- Vercel で検証したのは Webhook 受信まで。サポート画面でのログイン・履歴の再表示とチケットの表示は、同プレビューでは未検証。返信投稿と既存本番デプロイの更新は行っていない。
+- この回の Vercel 検証は Webhook 受信まで。画面を通した結果は上の「DevRev Conversation への履歴保存の検証」を参照。返信投稿と既存本番デプロイの更新は行っていない。
 
 [Agents async API ガイド](https://developer.devrev.ai/beta/guides/agents-async-api) · [ベータリファレンス](https://developer.devrev.ai/beta/api-reference/ai-agents/ai-agent-events-execute-async) · [Webhook](https://developer.devrev.ai/guides/webhooks)
 
