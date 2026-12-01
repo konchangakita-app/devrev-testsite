@@ -164,6 +164,8 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(deliver().status_code, 200)
             data["message"] = "二重配信による上書き"
             self.assertEqual(deliver().status_code, 200)
+            data.update(agent_response="suggestions", suggestions=["別の質問"])
+            self.assertEqual(deliver().status_code, 200)
             self.assertEqual(self.client.get("/support/chat").json()[-1]["answer"], "テスト応答")
             event["timestamp"] = "2000-01-01T00:00:00Z"
             self.assertEqual(deliver().status_code, 400)

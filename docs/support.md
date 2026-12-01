@@ -55,6 +55,14 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。プレビューの読み取りは、設定で指定したテストチケットに限定する。Rev は本人が依頼した顧客公開チケットを、Dev は本人担当または DevRev 側で所属が確認できたチームのチケットを閲覧できる。プレビューでは返信操作を無効にする。
 4. **投稿は読み取りとは別の明示承認後に行う。** テストチケットに対し `timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
 
+
+## 接続検証の結果（2026-12-02）
+
+- `kon-testtest-111` のテスト用 CX エージェントに対し、`POST /ai-agents.events.execute-async` が 200 を返した。独立した Vercel プレビューで署名チャレンジと `progress`、`message`、`suggestions` を受信した。署名は Base64 でデコードした鍵を使い、受信した本文の HMAC-SHA256 を Base64 に変換して照合した。
+- 京都を伝えた会話に都道府県名を省略して追質問すると京都を引き継いだ。同じ追質問を新しい会話に送ると京都は出なかった。サポート Conversation は対象エージェントと実行時刻で検索した範囲で 0 件だった。検証用の受信処理は外部 DB を使用しなかった。
+- 実データで Rev の依頼者本人と Dev の担当者が閲覧でき、別ユーザーは一覧から除外され、詳細が 404 になることを確認した。Rev は外部公開コメントのみ取得できた。チーム所属の分岐は自動テストで検証した。テスト組織のグループ 9 件に対応するチーム担当チケットは取得できなかった。
+- Vercel で検証したのは Webhook 受信まで。サポート画面でのログイン・履歴の再表示とチケットの表示は、同プレビューでは未検証。返信投稿と既存本番デプロイの更新は行っていない。
+
 [Agents async API ガイド](https://developer.devrev.ai/beta/guides/agents-async-api) · [ベータリファレンス](https://developer.devrev.ai/beta/api-reference/ai-agents/ai-agent-events-execute-async) · [Webhook](https://developer.devrev.ai/guides/webhooks)
 
 [チケット一覧](https://developer.devrev.ai/beta/api-reference/works/list) · [チケット詳細](https://developer.devrev.ai/beta/api-reference/works/get) · [返信一覧](https://developer.devrev.ai/beta/api-reference/timeline-entries/list) · [返信作成](https://developer.devrev.ai/api-reference/timeline-entries/create)

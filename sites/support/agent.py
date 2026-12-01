@@ -50,7 +50,7 @@ def check_event(headers, body: bytes, cfg: SupportSettings) -> dict:
     signature = headers.get("x-devrev-signature", "")
     try:
         key = base64.b64decode(cfg.webhook_secret, validate=True)
-    except binascii.Error:
+    except (ValueError, binascii.Error):
         raise HTTPException(503, "Invalid webhook signing configuration") from None
     mac = base64.b64encode(digest(key, body, "sha256")).decode()
     signed = bool(key) and matches(signature, mac)
@@ -106,7 +106,7 @@ def receive(db: Session, payload: dict, cfg: SupportSettings) -> dict:
         complete_turn(db, turn_id, account_id, cfg.mode, "answered", event["message"][:16000])
     elif kind == "error":
         complete_turn(db, turn_id, account_id, cfg.mode, "failed", FAILURE)
-    elif kind != "progress":
+    elif kind not in {"progress", "suggestions"}:
         raise HTTPException(400, "Unsupported agent response")
     return {"ok": True}
 
