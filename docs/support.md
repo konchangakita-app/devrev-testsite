@@ -41,7 +41,7 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 | `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
-| `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と HMAC 署名鍵 |
+| `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と、DevRev が返した Base64 形式の HMAC 署名鍵 |
 | `SUPPORT_WEBHOOK_VERIFY_KEY` | 初回登録の間だけ、DevRev に登録する `x-api-key` の共有値。署名鍵を設定した後は署名を使用 |
 
 チケット本体は DevRev から取得し、別の DB へコピーしません。現行のサポートプレビューは、ログイン情報と、Webhook で届いた会話履歴を画面に再表示するために DB を使用します。DevRev のエージェント文脈は `session_object` で維持されます。

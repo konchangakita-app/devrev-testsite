@@ -1,6 +1,7 @@
 """Opt-in DevRev agent transport and signed callback handling."""
 
 import base64
+import binascii
 import json
 import secrets
 import time
@@ -47,10 +48,12 @@ def matches(provided: str, expected: str) -> bool:
 
 def check_event(headers, body: bytes, cfg: SupportSettings) -> dict:
     signature = headers.get("x-devrev-signature", "")
-    mac = digest(cfg.webhook_secret.encode(), body, "sha256")
-    signed = bool(cfg.webhook_secret) and (
-        matches(signature, mac.hex()) or matches(signature, base64.b64encode(mac).decode())
-    )
+    try:
+        key = base64.b64decode(cfg.webhook_secret, validate=True)
+    except binascii.Error:
+        raise HTTPException(503, "Invalid webhook signing configuration") from None
+    mac = base64.b64encode(digest(key, body, "sha256")).decode()
+    signed = bool(key) and matches(signature, mac)
     verify_key = matches(headers.get("x-api-key", ""), cfg.webhook_verify_key)
     if not signed and not verify_key:
         raise HTTPException(403)
@@ -66,9 +69,9 @@ def check_event(headers, body: bytes, cfg: SupportSettings) -> dict:
     if not isinstance(payload, dict):
         raise HTTPException(400, "Invalid webhook payload")
     webhook_id = event.get("webhook_id", payload.get("webhook_id"))
-    if payload.get("type") == "verify" and verify_key and not cfg.webhook_secret:
-        # Bootstrap uses the configured custom header before the signing secret is installed.
-        if cfg.webhook_id and webhook_id != cfg.webhook_id:
+    if payload.get("type") == "verify":
+        # Registration can verify before DevRev has returned the webhook ID.
+        if (not signed and not (verify_key and not key)) or (cfg.webhook_id and webhook_id != cfg.webhook_id):
             raise HTTPException(403)
     elif not signed or not cfg.webhook_id or webhook_id != cfg.webhook_id:
         raise HTTPException(403)

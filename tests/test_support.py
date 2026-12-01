@@ -126,7 +126,7 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_AGENT_ID": "demo-agent",
             "SUPPORT_AGENT_TOKEN": "test-token",
             "SUPPORT_WEBHOOK_ID": "demo-webhook",
-            "SUPPORT_WEBHOOK_SECRET": "test-secret",
+            "SUPPORT_WEBHOOK_SECRET": base64.b64encode(b"test-secret").decode(),
         }), patch("sites.support.config.is_sqlite_database", return_value=False), patch(
             "sites.support.agent.httpx.post"
         ) as outbound:
