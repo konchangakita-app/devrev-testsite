@@ -5,6 +5,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from hmac import digest
@@ -19,10 +20,8 @@ os.environ["DEMO_GATE_ENABLED"] = "false"
 os.environ["SUPPORT_MODE"] = "demo"
 
 from app.main import app  # noqa: E402
-from shared.database import SessionLocal  # noqa: E402
 from sites.support.config import settings  # noqa: E402
 from sites.support.setup import seed_demo  # noqa: E402
-from sites.support.store import Turn  # noqa: E402
 
 
 def csrf(response):
@@ -169,6 +168,7 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(deliver().status_code, 400)
             self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "応答待ち"}).status_code, 202)
             self.assertEqual(outbound.call_args.kwargs["json"]["session_object"], request["json"]["session_object"])
-            with SessionLocal.begin() as db:
-                db.get(Turn, outbound.call_args.kwargs["json"]["client_metadata"]["turn_id"]).created_at = 0
-            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
+            after_timeout = time.time() + 181
+            with patch("sites.support.store.time") as store_clock:
+                store_clock.time.return_value = after_timeout
+                self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
