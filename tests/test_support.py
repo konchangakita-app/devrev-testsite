@@ -12,6 +12,7 @@ from hmac import digest
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 TEMP = tempfile.TemporaryDirectory()
@@ -172,3 +173,61 @@ class SupportTest(unittest.TestCase):
             with patch("sites.support.store.time") as store_clock:
                 store_clock.time.return_value = after_timeout
                 self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
+
+    def test_preview_tickets_use_read_only_identity_filters(self):
+        with patch.dict(os.environ, {
+            "SUPPORT_MODE": "agent-preview",
+            "SUPPORT_TICKET_TOKEN": "test-read-token",
+            "SUPPORT_TICKET_FIXTURES": "TKT-12=don:core:dvrv-jp-1:devo/test:ticket/12",
+        }), patch("sites.support.config.is_sqlite_database", return_value=False), patch(
+            "sites.support.main.ticket_client"
+        ) as ticket_api:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            object_id = "don:core:dvrv-jp-1:devo/test:ticket/12"
+            work = {
+                "id": object_id, "display_id": "TKT-12", "type": "ticket", "title": "テストチケット",
+                "visibility": {"label": "external"}, "reported_by": [{"id": "demo-rev-a"}],
+                "owned_by": [{"id": "demo-dev-a", "display_name": "内部担当者"}],
+            }
+
+            def read(path, params):
+                if path == "/works.list":
+                    payload = {"works": [work]}
+                elif path == "/works.get":
+                    payload = {"work": work}
+                elif path == "/timeline-entries.list":
+                    payload = {"timeline_entries": [
+                        {"type": "timeline_comment", "body": "公開返信", "visibility": "external"},
+                        {"type": "timeline_comment", "body": "内部の記録", "visibility": "internal"},
+                        {"type": "timeline_comment", "body": "非公開の記録", "visibility": "private"},
+                    ]}
+                else:
+                    self.fail(f"Unexpected request {path}")
+                return httpx.Response(200, json=payload, request=httpx.Request("GET", "https://api.devrev.ai" + path))
+
+            api = ticket_api.return_value.__enter__.return_value
+            api.get.side_effect = read
+            token = login(self.client, "customer-a")
+            self.assertIn("TKT-12", self.client.get("/support/tickets").text)
+            self.assertEqual(api.get.call_args.kwargs["params"]["reported_by"], "demo-rev-a")
+            detail = self.client.get("/support/tickets/TKT-12")
+            self.assertIn("公開返信", detail.text)
+            self.assertNotIn("内部の記録", detail.text)
+            self.assertNotIn("内部担当者", detail.text)
+            self.assertNotIn("返信する", detail.text)
+            self.assertEqual(api.get.call_args.kwargs["params"]["visibility"], ["external"])
+            self.assertEqual(self.client.post("/support/tickets/TKT-12/replies", data={
+                "csrf": token, "message": "拒否される返信",
+            }).status_code, 404)
+            login(self.client, "customer-b")
+            self.assertNotIn("TKT-12", self.client.get("/support/tickets").text)
+            self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 404)
+            login(self.client, "staff-a")
+            detail = self.client.get("/support/tickets/TKT-12").text
+            self.assertIn("内部の記録", detail)
+            self.assertIn("内部担当者", detail)
+            self.assertNotIn("非公開の記録", detail)
+            login(self.client, "staff-b")
+            self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 404)
+            api.post.assert_not_called()

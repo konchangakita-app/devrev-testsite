@@ -1,0 +1,145 @@
+"""Read-only DevRev ticket access for explicitly selected preview fixtures."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+import re
+
+import httpx
+from fastapi import HTTPException
+
+from .config import SupportSettings
+from .store import Account
+
+
+@dataclass(frozen=True)
+class PreviewTicket:
+    id: str
+    title: str
+    description: str
+    status: str
+    assignee: str
+    team: str
+
+
+@dataclass(frozen=True)
+class PreviewComment:
+    author: str
+    body: str
+    visibility: str
+
+
+def refs(values: list[dict] | None) -> set[str]:
+    return {value["id"] for value in values or [] if value.get("id")}
+
+
+def permitted(work: dict, account: Account, team: str | None) -> bool:
+    visibility = (work.get("visibility") or {}).get("label")
+    if account.role == "rev":
+        return visibility == "external" and account.devrev_user_id in refs(work.get("reported_by"))
+    return visibility in {"external", "internal"} and (
+        account.devrev_user_id in refs(work.get("owned_by"))
+        or bool(team and (work.get("group") or {}).get("id") == team)
+    )
+
+
+def project(work: dict, account: Account) -> PreviewTicket:
+    is_staff = account.role == "dev"
+    owners = work.get("owned_by") or []
+    group = work.get("group") or {}
+    return PreviewTicket(
+        id=work["display_id"],
+        title=work.get("title") or "無題",
+        description=work.get("body") or "",
+        status=work.get("state_display_name") or "—",
+        assignee=", ".join(owner.get("display_name") or owner.get("display_id") or "—" for owner in owners)
+        if is_staff else "",
+        team=(group.get("name") or group.get("display_name") or group.get("display_id") or "—")
+        if is_staff else "",
+    )
+
+
+class PreviewTickets:
+    def __init__(self, cfg: SupportSettings, api: httpx.Client):
+        self.api = api
+        self.fixtures = {}
+        for pair in cfg.ticket_fixtures.split(","):
+            display_id, _, object_id = pair.strip().partition("=")
+            if not re.fullmatch(r"TKT-[0-9]+", display_id) or not re.fullmatch(
+                r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:ticket/[A-Za-z0-9]+", object_id
+            ):
+                raise HTTPException(503, "プレビュー用チケットの設定をご確認ください。")
+            self.fixtures[display_id] = object_id
+
+    def get(self, method: str, **params) -> dict:
+        try:
+            response = self.api.get(f"/{method}", params=params)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as exc:
+            if method == "works.get" and exc.response.status_code in {403, 404}:
+                raise HTTPException(404, "チケットが見つかりません。") from None
+            raise HTTPException(502, "チケットの取得に失敗しました。") from None
+        except (httpx.RequestError, ValueError):
+            raise HTTPException(502, "チケットの取得に失敗しました。") from None
+
+    def pages(self, method: str, field: str, **params) -> Iterator[dict]:
+        cursor = None
+        for _ in range(5):
+            data = self.get(method, limit=100, **params, **({"cursor": cursor} if cursor else {}))
+            items = data.get(field)
+            if not isinstance(items, list):
+                raise HTTPException(502, "チケットの取得に失敗しました。")
+            yield from items
+            next_cursor = data.get("next_cursor")
+            if not next_cursor or next_cursor == cursor:
+                return
+            cursor = next_cursor
+
+    def team_for(self, account: Account) -> str | None:
+        if account.role != "dev" or not account.team:
+            return None
+        if any(
+            (item.get("member") or {}).get("id") == account.devrev_user_id
+            for item in self.pages("groups.members.list", "members", group=account.team)
+        ):
+            return account.team
+        return None
+
+    def list_for(self, account: Account) -> list[PreviewTicket]:
+        team = self.team_for(account)
+        filters = [{"reported_by": account.devrev_user_id}] if account.role == "rev" else [
+            {"owned_by": account.devrev_user_id}
+        ]
+        if team:
+            filters.append({"ticket.group": team})
+        result = {}
+        for query in filters:
+            for work in self.pages("works.list", "works", type="ticket", **query):
+                display_id = work.get("display_id")
+                if (
+                    display_id in self.fixtures and work.get("id") == self.fixtures[display_id]
+                    and work.get("type") == "ticket" and permitted(work, account, team)
+                ):
+                    result[display_id] = project(work, account)
+        return list(result.values())
+
+    def detail_for(self, display_id: str, account: Account) -> tuple[PreviewTicket, list[PreviewComment]]:
+        object_id = self.fixtures.get(display_id)
+        if not object_id:
+            raise HTTPException(404, "チケットが見つかりません。")
+        work = self.get("works.get", id=object_id).get("work") or {}
+        if (
+            work.get("id") != object_id or work.get("display_id") != display_id
+            or work.get("type") != "ticket" or not permitted(work, account, self.team_for(account))
+        ):
+            raise HTTPException(404, "チケットが見つかりません。")
+
+        visibility = ["external", "internal"] if account.role == "dev" else ["external"]
+        replies = [
+            PreviewComment(author="サポート", body=entry["body"], visibility=entry["visibility"])
+            for entry in self.pages("timeline-entries.list", "timeline_entries",
+                                    object=object_id, visibility=visibility)
+            if entry.get("type") == "timeline_comment"
+            and entry.get("visibility") in visibility and isinstance(entry.get("body"), str)
+        ]
+        return project(work, account), replies

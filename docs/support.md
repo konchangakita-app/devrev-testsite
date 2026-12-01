@@ -38,10 +38,13 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 |---|---|
 | `SUPPORT_MODE` | 既定は `disabled`。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
 | `DATABASE_URL` | ローカルの専用 SQLite、または接続確認用 PostgreSQL |
+| `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
 | `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と HMAC 署名鍵 |
 | `SUPPORT_WEBHOOK_VERIFY_KEY` | 初回登録の間だけ、DevRev に登録する `x-api-key` の共有値。署名鍵を設定した後は署名を使用 |
+
+チケット本体は DevRev から取得し、別の DB へコピーしません。現行のサポートプレビューは、ログイン情報と、Webhook で届いた会話履歴を画面に再表示するために DB を使用します。DevRev のエージェント文脈は `session_object` で維持されます。
 
 セッション署名には既存の DB 管理の共通鍵から導出したサポート専用鍵を使います。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
 
@@ -49,7 +52,7 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 
 1. **接続確認は明示承認後に行う。** テスト組織、テストデータ専用の CX エージェント、分離した PostgreSQL と HTTPS プレビューを用意する。エージェントが扱うデータと実行できる処理を確認する。テストアカウントは `python -m sites.support.setup add-account <username> <rev|dev> <DevRev-user-DON>` で登録し、対話入力でパスワードを設定する。
 2. `POST /support/webhooks/devrev` を `ai_agent_response` で登録し、チャレンジが通ったら Webhook ID と署名鍵を設定する。対象組織での API 経路、必要なトークン種別・スコープ、イベントの外側の JSON と署名の形式を確認する。同じ `session_object` で複数回送信し、返答が履歴に残ること、Vercel の別リクエストから処理状態を読めることを確かめる。チャット履歴はサイトの DB に保存する。DevRev のサポート Conversation やチケットへの連動は別途確認する。
-3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。現在のチケット実装はローカルデモ専用。
+3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。プレビューの読み取りは、設定で指定したテストチケットに限定する。Rev は本人が依頼した顧客公開チケットを、Dev は本人担当または DevRev 側で所属が確認できたチームのチケットを閲覧できる。プレビューでは返信操作を無効にする。
 4. **投稿は読み取りとは別の明示承認後に行う。** テストチケットに対し `timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
 
 [Agents async API ガイド](https://developer.devrev.ai/beta/guides/agents-async-api) · [ベータリファレンス](https://developer.devrev.ai/beta/api-reference/ai-agents/ai-agent-events-execute-async) · [Webhook](https://developer.devrev.ai/guides/webhooks)

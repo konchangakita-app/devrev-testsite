@@ -24,6 +24,8 @@ from .agent import FAILURE, execute, matches, router as agent_router
 from .config import settings
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
+from .tickets import PreviewTickets
+
 ROOT = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=ROOT / "templates")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -97,10 +99,12 @@ SignedIn = Annotated[Account, Depends(require_account)]
 def render(request: Request, template: str, *, status_code: int = 200, **context):
     if "csrf" not in request.session:
         request.session["csrf"] = secrets.token_urlsafe(32)
+    cfg = settings()
     return templates.TemplateResponse(
         request,
         template,
-        {"csrf": request.session["csrf"], "demo": settings().mode == "demo", **context},
+        {"csrf": request.session["csrf"], "demo": cfg.mode == "demo",
+         "tickets_enabled": cfg.tickets_enabled, **context},
         status_code=status_code,
     )
 
@@ -189,11 +193,18 @@ def demo_tickets() -> None:
         raise HTTPException(404)
 
 
-@app.get("/tickets", dependencies=[Depends(demo_tickets)], response_class=HTMLResponse)
+@app.get("/tickets", response_class=HTMLResponse)
 def tickets(request: Request, account: OptionalAccount, db: Db):
     if account is None:
         return RedirectResponse("/support/", status_code=303)
-    items = db.scalars(allowed_tickets(account).order_by(Ticket.id)).all()
+    cfg = settings()
+    if not cfg.tickets_enabled:
+        raise HTTPException(404)
+    if cfg.mode == "demo":
+        items = db.scalars(allowed_tickets(account).order_by(Ticket.id)).all()
+    else:
+        with ticket_client(cfg.ticket_token) as api:
+            items = PreviewTickets(cfg, api).list_for(account)
     return render(request, "tickets.html", account=account, tickets=items)
 
 
@@ -204,14 +215,28 @@ def ticket_for(ticket_id: str, account: Account, db: Session) -> Ticket:
     return ticket
 
 
-@app.get("/tickets/{ticket_id}", dependencies=[Depends(demo_tickets)], response_class=HTMLResponse)
+def ticket_client(token: str) -> httpx.Client:
+    return httpx.Client(
+        base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=5,
+    )
+
+
+@app.get("/tickets/{ticket_id}", response_class=HTMLResponse)
 def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id: str):
     if account is None:
         return RedirectResponse("/support/", status_code=303)
-    ticket = ticket_for(ticket_id, account, db)
+    cfg = settings()
+    if not cfg.tickets_enabled:
+        raise HTTPException(404)
+    if cfg.mode == "demo":
+        ticket = ticket_for(ticket_id, account, db)
+        replies = visible_replies(db, ticket, account)
+    else:
+        with ticket_client(cfg.ticket_token) as api:
+            ticket, replies = PreviewTickets(cfg, api).detail_for(ticket_id, account)
     return render(
         request, "ticket.html", account=account, ticket=ticket,
-        replies=visible_replies(db, ticket, account),
+        replies=replies,
     )
 
 

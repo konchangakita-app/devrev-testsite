@@ -13,12 +13,18 @@ class SupportSettings(BaseSettings):
     )
 
     mode: Literal["disabled", "demo", "agent-preview"] = "disabled"
+    ticket_token: str = ""
+    ticket_fixtures: str = ""
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""
     webhook_secret: str = ""
     webhook_verify_key: str = ""
     agent_route: Literal["beta", "internal"] = "beta"
+
+    @property
+    def tickets_enabled(self) -> bool:
+        return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
 
     @property
     def enabled(self) -> bool:
