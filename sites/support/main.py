@@ -4,6 +4,7 @@ import secrets
 from hmac import digest
 from pathlib import Path
 from typing import Annotated
+from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -21,7 +22,8 @@ from shared.config_store import resolved_secret_key
 from shared.database import get_db
 
 from .agent import FAILURE, execute, matches, router as agent_router
-from .config import settings
+from .config import PreviewAccount, settings
+from .conversations import ConversationHistory
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
 from .tickets import PreviewTickets
@@ -31,7 +33,15 @@ templates = Jinja2Templates(directory=ROOT / "templates")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="support-static")
 app.include_router(agent_router)
-Db = Annotated[Session, Depends(get_db)]
+def support_db():
+    if settings().mode == "conversation-preview":
+        yield None
+    else:
+        yield from get_db()
+
+
+Db = Annotated[Session | None, Depends(support_db)]
+SupportAccount = Account | PreviewAccount
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32), method="pbkdf2:sha256")
 
 
@@ -40,9 +50,11 @@ class SupportSessionMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if not settings().enabled:
+        cfg = settings()
+        if not cfg.enabled:
             return await self.app(scope, receive, send)
-        key = digest(resolved_secret_key().encode(), b"support-session", "sha256").hex()
+        source = cfg.preview_session_key if cfg.mode == "conversation-preview" else resolved_secret_key()
+        key = digest(source.encode(), b"support-session", "sha256").hex()
         middleware = SessionMiddleware(
             self.app,
             secret_key=key,
@@ -79,21 +91,26 @@ def enabled() -> None:
         raise HTTPException(503, "サポートサイトは準備中です。")
 
 
-def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) -> Account | None:
+def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) -> SupportAccount | None:
     account_id = request.session.get("account_id")
-    return db.get(Account, account_id) if account_id else None
+    if not account_id:
+        return None
+    cfg = settings()
+    if cfg.mode == "conversation-preview":
+        return next((account for account in cfg.preview_accounts if account.id == account_id), None)
+    return db.get(Account, account_id)
 
 
-OptionalAccount = Annotated[Account | None, Depends(account_for)]
+OptionalAccount = Annotated[SupportAccount | None, Depends(account_for)]
 
 
-def require_account(account: OptionalAccount) -> Account:
+def require_account(account: OptionalAccount) -> SupportAccount:
     if account is None:
         raise HTTPException(401, "ログインしてください。")
     return account
 
 
-SignedIn = Annotated[Account, Depends(require_account)]
+SignedIn = Annotated[SupportAccount, Depends(require_account)]
 
 
 def render(request: Request, template: str, *, status_code: int = 200, **context):
@@ -126,7 +143,12 @@ def login(
     username: Annotated[str, Form(max_length=80)],
     password: Annotated[str, Form(max_length=128)],
 ):
-    account = db.scalar(select(Account).where(Account.username == username.strip()))
+    cfg = settings()
+    name = username.strip()
+    if cfg.mode == "conversation-preview":
+        account = next((item for item in cfg.preview_accounts if item.username == name), None)
+    else:
+        account = db.scalar(select(Account).where(Account.username == name))
     valid = check_password_hash(account.password_hash if account else DUMMY_HASH, password)
     if account is None or not valid:
         return render(request, "login.html", account=None, status_code=401, error="ユーザー名またはパスワードをご確認ください。")
@@ -143,7 +165,11 @@ def logout(request: Request):
 
 @app.get("/chat")
 def chat_history(account: SignedIn, db: Db):
-    mode = settings().mode
+    cfg = settings()
+    if isinstance(account, PreviewAccount):
+        with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+            return history.turns()
+    mode = cfg.mode
     refresh_pending(db, account.id, mode)
     turns = db.scalars(
         select(Turn).where(Turn.account_id == account.id, Turn.mode == mode)
@@ -160,6 +186,22 @@ def send_message(account: SignedIn, db: Db, message: Annotated[str, Form(max_len
     message = clean_message(message)
     cfg = settings()
     account_id = account.id
+    if isinstance(account, PreviewAccount):
+        if not cfg.webhook_id or not cfg.agent_id or not cfg.agent_token or not cfg.webhook_secret:
+            raise HTTPException(503, "エージェントの接続準備中です。")
+        with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+            if any(turn["state"] == "pending" for turn in history.turns()):
+                raise HTTPException(409, "返答を待ってから送信してください。")
+            turn_id = uuid4().hex
+            history.write(turn_id, "input", message)
+            try:
+                execute(cfg, account_id=account_id, turn_id=turn_id, message=message)
+            except (httpx.HTTPStatusError, ValueError):
+                history.finish(turn_id, FAILURE, failed=True)
+            except httpx.RequestError:
+                # The request may still have been accepted.
+                pass
+        return {"accepted": True}
     refresh_pending(db, account_id, cfg.mode)
     turn = Turn(account_id=account_id, message=message, mode=cfg.mode, created_at=now_ms())
     db.add(turn)
@@ -249,3 +291,7 @@ def reply(
                  body=clean_message(message), visibility="external"))
     db.commit()
     return RedirectResponse(f"/support/tickets/{ticket.id}", status_code=303)
+
+
+preview_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+preview_app.mount("/support", app)

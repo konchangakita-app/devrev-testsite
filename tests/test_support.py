@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
+from werkzeug.security import generate_password_hash
 
 TEMP = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(TEMP.name) / 'support.db'}"
@@ -22,6 +23,7 @@ os.environ["SUPPORT_MODE"] = "demo"
 
 from app.main import app  # noqa: E402
 from sites.support.config import settings  # noqa: E402
+from sites.support.main import preview_app  # noqa: E402
 from sites.support.setup import seed_demo  # noqa: E402
 
 
@@ -240,3 +242,71 @@ class SupportTest(unittest.TestCase):
             login(self.client, "staff-b")
             self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 404)
             api.post.assert_not_called()
+
+    def test_db_free_preview_persists_and_loads_conversation(self):
+        conversation = "don:core:dvrv-jp-1:devo/test:conversation/12"
+        identity = "don:identity:dvrv-jp-1:devo/test:revu/1"
+        account_id = "a" * 32
+        account = {
+            "id": account_id, "username": "preview-rev", "role": "rev", "devrev_user_id": identity,
+            "conversation_id": conversation,
+            "password_hash": generate_password_hash("support-demo-2026", method="pbkdf2:sha256"),
+        }
+        entries = []
+
+        def transport(method, path, **kwargs):
+            if method == "GET":
+                self.assertEqual(path, "/timeline-entries.list")
+                self.assertEqual(kwargs["params"]["object"], conversation)
+                return {"timeline_entries": list(entries)}
+            self.assertEqual(path, "/timeline-entries.create")
+            entry = kwargs["json"]
+            self.assertEqual(entry["object"], conversation)
+            self.assertEqual(entry["visibility"], "private")
+            entries.append({**entry, "created_date": datetime.now(timezone.utc).isoformat()})
+            return {}
+
+        with patch.dict(os.environ, {
+            "VERCEL_ENV": "preview",
+            "SUPPORT_MODE": "conversation-preview",
+            "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
+            "SUPPORT_CONVERSATION_TOKEN": "conversation-test",
+            "SUPPORT_AGENT_TOKEN": "agent-test",
+            "SUPPORT_AGENT_ID": "demo-agent",
+            "SUPPORT_WEBHOOK_ID": "demo-webhook",
+            "SUPPORT_WEBHOOK_SECRET": base64.b64encode(b"test-secret").decode(),
+        }), patch("sites.support.conversations.ConversationHistory.request", side_effect=transport), patch(
+            "sites.support.main.get_db", side_effect=AssertionError("Unexpected database access")
+        ), patch("sites.support.agent.get_db", side_effect=AssertionError("Unexpected database access")), patch(
+            "sites.support.agent.httpx.post"
+        ) as outbound:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            with TestClient(preview_app, base_url="https://testserver") as preview:
+                self.assertEqual(preview.get("/support/chat").status_code, 401)
+                token = login(preview, "preview-rev")
+                self.assertEqual(preview.post("/support/chat", data={
+                    "csrf": token, "message": "京都のことを教えてください",
+                }).status_code, 202)
+                self.assertEqual(preview.get("/support/chat").json()[0]["state"], "pending")
+                request = outbound.call_args.kwargs["json"]
+                event = {
+                    "webhook_id": "demo-webhook", "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "payload": {"type": "ai_agent_response", "ai_agent_response": {
+                        "agent": "demo-agent", "agent_response": "message", "message": "京都についての返答",
+                        "session_object": account_id, "client_metadata": request["client_metadata"],
+                    }},
+                }
+                raw = json.dumps(event).encode()
+                sig = base64.b64encode(digest(b"test-secret", raw, "sha256")).decode()
+                for _ in range(2):
+                    callback = preview.post("/support/webhooks/devrev", content=raw, headers={"X-DevRev-Signature": sig})
+                    self.assertEqual(callback.status_code, 200)
+                self.assertEqual(len(entries), 2)
+                preview.post("/support/logout", data={"csrf": token})
+                login(preview, "preview-rev")
+                self.assertEqual(preview.get("/support/chat").json(), [{
+                    "message": "京都のことを教えてください", "answer": "京都についての返答", "state": "answered",
+                }])
+                self.assertEqual(preview.post("/support/tickets/TKT-12/replies").status_code, 404)

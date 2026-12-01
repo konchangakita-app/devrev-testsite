@@ -4,6 +4,7 @@ import base64
 import binascii
 import json
 import secrets
+import re
 import time
 from datetime import datetime
 from hmac import digest
@@ -16,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from shared.database import get_db
 
 from .config import SupportSettings, settings
+from .conversations import ConversationHistory
 from .store import complete_turn
 
 router = APIRouter()
@@ -78,7 +80,7 @@ def check_event(headers, body: bytes, cfg: SupportSettings) -> dict:
     return payload
 
 
-def receive(db: Session, payload: dict, cfg: SupportSettings) -> dict:
+def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
     if payload.get("type") == "verify":
         verify = payload.get("verify")
         challenge = verify.get("challenge") if isinstance(verify, dict) else None
@@ -95,26 +97,43 @@ def receive(db: Session, payload: dict, cfg: SupportSettings) -> dict:
     turn_id = metadata.get("turn_id")
     account_id = metadata.get("conversation_id")
     if (
-        not isinstance(turn_id, str) or len(turn_id) != 32
+        not isinstance(turn_id, str) or not re.fullmatch(r"[a-f0-9]{32}", turn_id)
         or not isinstance(account_id, str) or len(account_id) != 32
         or event.get("session_object") != account_id
     ):
         raise HTTPException(400, "Invalid conversation reference")
 
     kind = event.get("agent_response")
-    if kind == "message" and isinstance(event.get("message"), str):
-        complete_turn(db, turn_id, account_id, cfg.mode, "answered", event["message"][:16000])
-    elif kind == "error":
-        complete_turn(db, turn_id, account_id, cfg.mode, "failed", FAILURE)
-    elif kind not in {"progress", "suggestions"}:
+    if kind in {"progress", "suggestions"}:
+        return {"ok": True}
+    failed = kind == "error"
+    answer = FAILURE if failed else event.get("message")
+    if kind not in {"message", "error"} or not isinstance(answer, str) or not answer.strip():
         raise HTTPException(400, "Unsupported agent response")
+    answer = answer[:16000]
+
+    if cfg.mode == "conversation-preview":
+        account = next((item for item in cfg.preview_accounts if item.id == account_id), None)
+        if account is None:
+            raise HTTPException(404)
+        with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+            history.finish(turn_id, answer, failed=failed)
+    else:
+        complete_turn(db, turn_id, account_id, cfg.mode, "failed" if failed else "answered", answer)
     return {"ok": True}
 
 
+def webhook_db():
+    if settings().mode == "conversation-preview":
+        yield None
+    else:
+        yield from get_db()
+
+
 @router.post("/webhooks/devrev")
-async def webhook(request: Request, db: Session = Depends(get_db)):
+async def webhook(request: Request, db: Session | None = Depends(webhook_db)):
     cfg = settings()
-    if not cfg.enabled or cfg.mode != "agent-preview":
+    if not cfg.enabled or cfg.mode not in {"agent-preview", "conversation-preview"}:
         raise HTTPException(404)
     body = bytearray()
     async for chunk in request.stream():

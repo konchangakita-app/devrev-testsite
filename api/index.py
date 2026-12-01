@@ -1,5 +1,6 @@
 """Vercel Serverless エントリ（FastAPI + Mangum）。"""
 
+import os
 import sys
 from pathlib import Path
 
@@ -13,6 +14,9 @@ for path in (ROOT, RESTAURANT, EMPLOYEE):
 
 from mangum import Mangum  # noqa: E402
 
-from app.main import app  # noqa: E402
+if os.getenv("VERCEL_ENV") == "preview" and os.getenv("SUPPORT_MODE") == "conversation-preview":
+    from sites.support.main import preview_app as app
+else:
+    from app.main import app
 
 handler = Mangum(app, lifespan="off")

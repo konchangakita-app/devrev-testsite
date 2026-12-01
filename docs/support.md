@@ -36,17 +36,24 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 
 | 変数 | 用途 |
 |---|---|
-| `SUPPORT_MODE` | 既定は `disabled`。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
+| `SUPPORT_MODE` | 既定は `disabled`。`conversation-preview` は Vercel Preview でサポート画面だけを起動し、履歴を DevRev Conversation に保存する。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
 | `DATABASE_URL` | ローカルの専用 SQLite、または接続確認用 PostgreSQL |
+| `SUPPORT_PREVIEW_ACCOUNTS` | `conversation-preview` のサーバー専用 JSON 配列。各アカウントに `id`（32桁小文字16進数）、`username`、`password_hash`（Werkzeug PBKDF2-SHA256）、`role`、`devrev_user_id`、`conversation_id` を設定 |
+| `SUPPORT_PREVIEW_SESSION_KEY` | プレビュー専用の32文字以上のランダムなセッション署名鍵 |
+| `SUPPORT_CONVERSATION_TOKEN` | テスト Conversation のタイムラインを読み書きできるサーバー専用トークン |
 | `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
 | `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と、DevRev が返した Base64 形式の HMAC 署名鍵 |
 | `SUPPORT_WEBHOOK_VERIFY_KEY` | 初回登録の間だけ、DevRev に登録する `x-api-key` の共有値。署名鍵を設定した後は署名を使用 |
 
-チケット本体は DevRev から取得し、別の DB へコピーしません。現行のサポートプレビューは、ログイン情報と、Webhook で届いた会話履歴を画面に再表示するために DB を使用します。DevRev のエージェント文脈は `session_object` で維持されます。
+チケット本体は DevRev から取得し、別の DB へコピーしません。`agent-preview` はログインと会話履歴に PostgreSQL を使います。`conversation-preview` はアカウント対応を環境変数に置き、質問と返答を事前に作成した専用のテスト Conversation の非公開タイムラインに保存します。DevRev のエージェント文脈は `session_object` で維持されます。
 
-セッション署名には既存の DB 管理の共通鍵から導出したサポート専用鍵を使います。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
+`conversation-preview` はプレビュー専用の環境変数から署名鍵を導出します。他のモードは既存の DB 管理の共通鍵から導出します。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
+
+## DevRev Conversation を使うプレビュー
+
+テスト組織でアカウントごとに専用の Support Conversation を作り、その ID を `SUPPORT_PREVIEW_ACCOUNTS` に割り当てます。履歴と権限はログイン済みアカウントの割り当てから解決し、ブラウザから Conversation ID は受け付けません。会話本文は DevRev に非公開コメントとして保存し、保存時の参照 ID で質問と返答を対応づけます。チケット返信は無効です。Webhook の未登録時は画面を表示でき、チャット送信は登録後の構成で有効になります。
 
 ## 接続確認と投稿確認
 
