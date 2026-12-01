@@ -196,6 +196,9 @@ class SupportTest(unittest.TestCase):
                     payload = {"works": [work]}
                 elif path == "/works.get":
                     payload = {"work": work}
+                elif path == "/groups.members.list":
+                    members = {"窓口": "demo-dev-a", "運用": "demo-dev-b"}
+                    payload = {"members": [{"member": {"id": members[params["group"]]}}]}
                 elif path == "/timeline-entries.list":
                     payload = {"timeline_entries": [
                         {"type": "timeline_comment", "body": "公開返信", "visibility": "external"},
@@ -228,6 +231,10 @@ class SupportTest(unittest.TestCase):
             self.assertIn("内部の記録", detail)
             self.assertIn("内部担当者", detail)
             self.assertNotIn("非公開の記録", detail)
+            work["owned_by"] = [{"id": "other-owner", "display_name": "別の担当者"}]
+            work["group"] = {"id": "窓口", "name": "窓口"}
+            self.assertIn("TKT-12", self.client.get("/support/tickets").text)
+            self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 200)
             login(self.client, "staff-b")
             self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 404)
             api.post.assert_not_called()
