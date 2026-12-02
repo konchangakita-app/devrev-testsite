@@ -40,6 +40,8 @@ class SupportSettings(BaseSettings):
     conversation_token: str = ""
     ticket_token: str = ""
     ticket_fixtures: str = ""
+    ticket_reply_fixture: str = ""
+    ticket_reply_token: str = ""
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""
@@ -57,6 +59,13 @@ class SupportSettings(BaseSettings):
     @property
     def tickets_enabled(self) -> bool:
         return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
+
+    @property
+    def ticket_replies_enabled(self) -> bool:
+        return (
+            self.mode == "conversation-preview" and self.enabled and self.tickets_enabled
+            and bool(self.ticket_reply_fixture and self.ticket_reply_token)
+        )
 
     @property
     def enabled(self) -> bool:

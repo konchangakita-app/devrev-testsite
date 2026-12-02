@@ -42,6 +42,7 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 | `SUPPORT_PREVIEW_SESSION_KEY` | プレビュー専用の32文字以上のランダムなセッション署名鍵 |
 | `SUPPORT_CONVERSATION_TOKEN` | テスト Conversation のタイムラインを読み書きできるサーバー専用トークン |
 | `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
+| `SUPPORT_TICKET_REPLY_FIXTURE`、`SUPPORT_TICKET_REPLY_TOKEN` | 任意。実返信を試す専用チケット DON（読み取り対象にも指定）と、返信用のサーバー専用トークン |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
 | `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と、DevRev が返した Base64 形式の HMAC 署名鍵 |
@@ -53,14 +54,14 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 
 ## DevRev Conversation を使うプレビュー
 
-テスト組織でアカウントごとに専用の Support Conversation を作り、その ID を `SUPPORT_PREVIEW_ACCOUNTS` に割り当てます。履歴と権限はログイン済みアカウントの割り当てから解決し、ブラウザから Conversation ID は受け付けません。会話本文は DevRev に非公開コメントとして保存し、保存時の参照 ID で質問と返答を対応づけます。チケット返信は無効です。Webhook の未登録時は画面を表示でき、チャット送信は登録後の構成で有効になります。
+テスト組織でアカウントごとに専用の Support Conversation を作り、その ID を `SUPPORT_PREVIEW_ACCOUNTS` に割り当てます。履歴と権限はログイン済みアカウントの割り当てから解決し、ブラウザから Conversation ID は受け付けません。会話本文は DevRev に非公開コメントとして保存し、保存時の参照 ID で質問と返答を対応づけます。チケット返信は既定で無効です。Webhook の未登録時は画面を表示でき、チャット送信は登録後の構成で有効になります。
 
 ## 接続確認と投稿確認
 
 1. **接続確認は明示承認後に行う。** テスト組織、テストデータ専用の CX エージェント、分離した PostgreSQL と HTTPS プレビューを用意する。エージェントが扱うデータと実行できる処理を確認する。テストアカウントは `python -m sites.support.setup add-account <username> <rev|dev> <DevRev-user-DON>` で登録し、対話入力でパスワードを設定する。
 2. `POST /support/webhooks/devrev` を `ai_agent_response` で登録し、チャレンジが通ったら Webhook ID と署名鍵を設定する。対象組織での API 経路、必要なトークン種別・スコープ、イベントの外側の JSON と署名の形式を確認する。同じ `session_object` で複数回送信し、返答が履歴に残ること、Vercel の別リクエストから処理状態を読めることを確かめる。チャット履歴はサイトの DB に保存する。DevRev のサポート Conversation やチケットへの連動は別途確認する。
-3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。プレビューの読み取りは、設定で指定したテストチケットに限定する。Rev は本人が依頼した顧客公開チケットを、Dev は本人担当または DevRev 側で所属が確認できたチームのチケットを閲覧できる。プレビューでは返信操作を無効にする。
-4. **投稿は読み取りとは別の明示承認後に行う。** テストチケットに対し `timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
+3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。プレビューの読み取りは、設定で指定したテストチケットに限定する。Rev は本人が依頼した顧客公開チケットを、Dev は本人担当または DevRev 側で所属が確認できたチームのチケットを閲覧できる。プレビューの返信は既定で無効にする。
+4. **投稿は読み取りとは別の明示承認後に行う。** 読み取り対象のうち、専用の `SUPPORT_TICKET_REPLY_FIXTURE` と `support-reply-preview-` で始まる外部参照の両方が一致する顧客公開のテストチケットだけを使う。投稿は直接担当の Dev アカウントに限定し、`timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
 
 
 ## DevRev Conversation への履歴保存の検証（2026-12-02）

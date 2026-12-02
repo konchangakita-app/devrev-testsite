@@ -230,8 +230,9 @@ def clean_message(message: str) -> str:
     return message
 
 
-def demo_tickets() -> None:
-    if settings().mode != "demo":
+def reply_enabled() -> None:
+    cfg = settings()
+    if cfg.mode != "demo" and not cfg.ticket_replies_enabled:
         raise HTTPException(404)
 
 
@@ -279,16 +280,28 @@ def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id:
     return render(
         request, "ticket.html", account=account, ticket=ticket,
         replies=replies,
+        reply_enabled=cfg.mode == "demo" or ticket.reply_allowed,
+        submission=uuid4().hex,
     )
 
 
-@app.post("/tickets/{ticket_id}/replies", dependencies=[Depends(demo_tickets), Depends(enabled), Depends(csrf_guard)])
+@app.post("/tickets/{ticket_id}/replies", dependencies=[Depends(reply_enabled), Depends(enabled), Depends(csrf_guard)])
 def reply(
     account: SignedIn, db: Db, ticket_id: str, message: Annotated[str, Form(max_length=4000)],
+    submission: Annotated[str | None, Form(pattern=r"^[a-f0-9]{32}$")] = None,
 ):
+    message = clean_message(message)
+    if isinstance(account, PreviewAccount):
+        if submission is None:
+            raise HTTPException(422, "フォームを開き直してください。")
+        cfg = settings()
+        with ticket_client(cfg.ticket_token) as reader, ticket_client(cfg.ticket_reply_token) as writer:
+            PreviewTickets(cfg, reader).reply_to(ticket_id, account, writer, message, submission)
+        return RedirectResponse(f"/support/tickets/{ticket_id}", status_code=303)
+
     ticket = ticket_for(ticket_id, account, db)
     db.add(Reply(ticket_id=ticket.id, author=account.username if account.role == "rev" else "サポート担当",
-                 body=clean_message(message), visibility="external"))
+                 body=message, visibility="external"))
     db.commit()
     return RedirectResponse(f"/support/tickets/{ticket.id}", status_code=303)
 

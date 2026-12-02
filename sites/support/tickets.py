@@ -1,14 +1,16 @@
-"""Read-only DevRev ticket access for explicitly selected preview fixtures."""
+"""DevRev ticket access restricted to explicitly selected preview fixtures."""
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-import re
 
 import httpx
 from fastapi import HTTPException
 
-from .config import SupportSettings
+from .config import PreviewAccount, SupportSettings
 from .store import Account
+
+TicketAccount = Account | PreviewAccount
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,7 @@ class PreviewTicket:
     status: str
     assignee: str
     team: str
+    reply_allowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ def refs(values: list[dict] | None) -> set[str]:
     return {value["id"] for value in values or [] if value.get("id")}
 
 
-def permitted(work: dict, account: Account, team: str | None) -> bool:
+def permitted(work: dict, account: TicketAccount, team: str | None) -> bool:
     visibility = (work.get("visibility") or {}).get("label")
     if account.role == "rev":
         return visibility == "external" and account.devrev_user_id in refs(work.get("reported_by"))
@@ -42,7 +45,7 @@ def permitted(work: dict, account: Account, team: str | None) -> bool:
     )
 
 
-def project(work: dict, account: Account) -> PreviewTicket:
+def project(work: dict, account: TicketAccount, *, reply_allowed: bool = False) -> PreviewTicket:
     is_staff = account.role == "dev"
     owners = work.get("owned_by") or []
     group = work.get("group") or {}
@@ -55,12 +58,14 @@ def project(work: dict, account: Account) -> PreviewTicket:
         if is_staff else "",
         team=(group.get("name") or group.get("display_name") or group.get("display_id") or "—")
         if is_staff else "",
+        reply_allowed=reply_allowed,
     )
 
 
 class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
+        self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
         self.fixtures = {}
         for pair in cfg.ticket_fixtures.split(","):
             display_id, _, object_id = pair.strip().partition("=")
@@ -95,7 +100,7 @@ class PreviewTickets:
                 return
             cursor = next_cursor
 
-    def team_for(self, account: Account) -> str | None:
+    def team_for(self, account: TicketAccount) -> str | None:
         if account.role != "dev" or not account.team:
             return None
         if any(
@@ -105,7 +110,7 @@ class PreviewTickets:
             return account.team
         return None
 
-    def list_for(self, account: Account) -> list[PreviewTicket]:
+    def list_for(self, account: TicketAccount) -> list[PreviewTicket]:
         team = self.team_for(account)
         filters = [{"reported_by": account.devrev_user_id}] if account.role == "rev" else [
             {"owned_by": account.devrev_user_id}
@@ -123,7 +128,7 @@ class PreviewTickets:
                     result[display_id] = project(work, account)
         return list(result.values())
 
-    def detail_for(self, display_id: str, account: Account) -> tuple[PreviewTicket, list[PreviewComment]]:
+    def work_for(self, display_id: str, account: TicketAccount) -> dict:
         object_id = self.fixtures.get(display_id)
         if not object_id:
             raise HTTPException(404, "チケットが見つかりません。")
@@ -134,12 +139,56 @@ class PreviewTickets:
         ):
             raise HTTPException(404, "チケットが見つかりません。")
 
+        return work
+
+    def can_reply(self, work: dict, account: TicketAccount) -> bool:
+        return (
+            bool(self.reply_fixture) and work["id"] == self.reply_fixture
+            and (work.get("visibility") or {}).get("label") == "external"
+            and (work.get("external_ref") or "").startswith("support-reply-preview-")
+            and account.role == "dev" and account.devrev_user_id in refs(work.get("owned_by"))
+        )
+
+    def detail_for(self, display_id: str, account: TicketAccount) -> tuple[PreviewTicket, list[PreviewComment]]:
+        work = self.work_for(display_id, account)
         visibility = ["external", "internal"] if account.role == "dev" else ["external"]
         replies = [
             PreviewComment(author="サポート", body=entry["body"], visibility=entry["visibility"])
             for entry in self.pages("timeline-entries.list", "timeline_entries",
-                                    object=object_id, visibility=visibility)
+                                    object=work["id"], visibility=visibility)
             if entry.get("type") == "timeline_comment"
             and entry.get("visibility") in visibility and isinstance(entry.get("body"), str)
         ]
-        return project(work, account), replies
+        return project(work, account, reply_allowed=self.can_reply(work, account)), replies
+
+    def reply_to(
+        self, display_id: str, account: PreviewAccount, writer: httpx.Client, message: str, submission: str,
+    ) -> None:
+        if not self.reply_fixture or self.fixtures.get(display_id) != self.reply_fixture:
+            raise HTTPException(404, "チケットが見つかりません。")
+        work = self.work_for(display_id, account)
+        if not self.can_reply(work, account):
+            raise HTTPException(403, "このチケットには返信できません。")
+
+        reference = f"kon-support-reply/{account.id}/{submission}"
+        payload = {
+            "object": work["id"], "type": "timeline_comment", "body": message,
+            "body_type": "text", "visibility": "external", "external_ref": reference,
+        }
+        try:
+            response = writer.post("/timeline-entries.create", json=payload)
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in {400, 409}:
+                for entry in self.pages("timeline-entries.list", "timeline_entries",
+                                        object=work["id"], visibility="external"):
+                    if entry.get("external_ref") == reference:
+                        if (
+                            entry.get("object") == work["id"] and entry.get("visibility") == "external"
+                            and entry.get("type") == "timeline_comment" and entry.get("body") == message
+                        ):
+                            return
+                        raise HTTPException(409, "同じ送信IDで別の返信が保存されています。") from None
+            raise HTTPException(502, "DevRevに返信を保存できませんでした。") from None
+        except httpx.RequestError:
+            raise HTTPException(502, "返信の結果を取得できませんでした。履歴をご確認ください。") from None
