@@ -18,6 +18,7 @@ class PreviewAccount(BaseModel):
     devrev_user_id: str
     conversation_id: str | None = Field(default=None, pattern=r"^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+$")
     team: str | None = None
+    rev_user_ref: str | None = Field(default=None, min_length=1, max_length=512)
 
     @model_validator(mode="after")
     def validate_identity(self):
@@ -45,6 +46,7 @@ class SupportSettings(BaseSettings):
     ticket_reply_token: str = ""
     local_ticket_replies: bool = False
     local_rev_replies: bool = False
+    local_rev_aat: str = ""
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""

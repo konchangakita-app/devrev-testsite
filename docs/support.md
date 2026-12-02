@@ -42,7 +42,7 @@ python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --
 
 ログイン後にチケット一覧を開きます。このモードでは DevRev から顧客公開のチケットと返信を読み取ります。会話の投稿経路は無効です。返信は既定で無効です。
 
-返信も検証する場合は、直接担当する Dev アカウントを追加し、`SUPPORT_LOCAL_TICKET_REPLIES=true` と下表の返信用設定を指定します。投稿できるのは、読み取り対象でもあり、専用チケットの DON と検証用外部参照の両方が一致する顧客公開チケットに限ります。Rev アカウントは顧客公開の返信を閲覧できます。`SUPPORT_LOCAL_REV_REPLIES=true` を併用する場合は、同じ専用チケットの依頼者本人にも返信を許可します。DevRev の投稿者はサーバー側のトークンのユーザーです。Rev からの返信にはサイト経由と分かる文言を付け、担当 Dev の画面では「依頼者（Rev）」と表示します。
+返信も検証する場合は、直接担当する Dev アカウントを追加し、`SUPPORT_LOCAL_TICKET_REPLIES=true` と下表の返信用設定を指定します。投稿できるのは、読み取り対象でもあり、専用チケットの DON と検証用外部参照の両方が一致する顧客公開チケットに限ります。Rev アカウントは顧客公開の返信を閲覧できます。`SUPPORT_LOCAL_REV_REPLIES=true` を併用する場合は、同じ専用チケットの依頼者本人にも返信を許可します。Rev からの返信は担当 Dev の画面で「依頼者（Rev）」と表示します。既定の代理投稿では DevRev の投稿者はサーバートークンのユーザーで、本文にサイト経由と明記します。`SUPPORT_LOCAL_REV_AAT` と依頼者の `rev_user_ref` を設定した場合は、DevRev が返したセッションの本人 ID を照合し、そのセッションで投稿します。認証や本人確認に失敗した場合は代理投稿に切り替えません。
 
 ## 環境変数
 
@@ -56,6 +56,7 @@ python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --
 | `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
 | `SUPPORT_LOCAL_TICKET_REPLIES` | 既定は `false`。ローカルで専用チケットへの返信を検証するときだけ `true` に設定 |
 | `SUPPORT_LOCAL_REV_REPLIES` | 既定は `false`。ローカルの専用チケットで依頼者本人の返信も試す場合に設定 |
+| `SUPPORT_LOCAL_REV_AAT` | 任意。Rev 本人としての投稿を検証する際の、同じテスト組織のサーバー専用アプリ認証トークン |
 | `SUPPORT_TICKET_REPLY_FIXTURE`、`SUPPORT_TICKET_REPLY_TOKEN` | 任意。実返信を試す専用チケット DON（読み取り対象にも指定）と、返信用のサーバー専用トークン |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |

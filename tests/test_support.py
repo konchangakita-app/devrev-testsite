@@ -320,7 +320,10 @@ class SupportTest(unittest.TestCase):
     def test_local_rev_can_reply_only_to_own_marked_ticket(self):
         self.check_ticket_reply_permissions(local=True, rev_replies=True)
 
-    def check_ticket_reply_permissions(self, *, local: bool, rev_replies: bool = False):
+    def test_local_native_rev_reply_checks_session_subject_and_author(self):
+        self.check_ticket_reply_permissions(local=True, rev_replies=True, native=True)
+
+    def check_ticket_reply_permissions(self, *, local: bool, rev_replies: bool = False, native: bool = False):
         ticket = "don:core:dvrv-jp-1:devo/test:ticket/12"
         other_ticket = "don:core:dvrv-jp-1:devo/test:ticket/13"
         read_token, write_token = "read-test", "write-test"
@@ -336,6 +339,14 @@ class SupportTest(unittest.TestCase):
                 ("reply-outsider", "dev", "devu"), ("reply-other-rev", "rev", "revu"),
             ), 1)
         ]
+        def mocked_jwt(subject):
+            payload = base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=")
+            return f"header.{payload}.signature"
+
+        accounts[1]["rev_user_ref"] = "confirmed-rev-ref"
+        aat = mocked_jwt("don:identity:dvrv-jp-1:devo/test:svcacc/1")
+        rev_session = mocked_jwt(accounts[1]["devrev_user_id"])
+        session_subject = {"value": accounts[1]["devrev_user_id"]}
         work = {
             "id": ticket, "display_id": "TKT-12", "type": "ticket", "title": "返信の検証",
             "visibility": {"label": "external"}, "external_ref": "support-reply-preview-test",
@@ -345,11 +356,19 @@ class SupportTest(unittest.TestCase):
         stored = []
 
         def handler(request):
-            if request.headers["Authorization"] == f"Bearer {write_token}":
+            authorization = request.headers["Authorization"]
+            if authorization == f"Bearer {aat}":
+                self.assertEqual(request.url.path, "/auth-tokens.create")
+                self.assertEqual(json.loads(request.content), {"rev_info": {"user_ref": "confirmed-rev-ref"}})
+                return httpx.Response(201, json={"access_token": mocked_jwt(session_subject["value"])})
+            if authorization in {f"Bearer {write_token}", f"Bearer {rev_session}"}:
                 self.assertEqual((request.method, request.url.path), ("POST", "/timeline-entries.create"))
                 payload = json.loads(request.content)
                 self.assertEqual(payload["object"], ticket)
                 self.assertEqual(payload["visibility"], "external")
+                if payload["external_ref"].startswith("kon-support-reply/rev/") and native:
+                    self.assertEqual(authorization, f"Bearer {rev_session}")
+                    payload["created_by"] = {"type": "rev_user", "id": accounts[1]["devrev_user_id"]}
                 if any(item['external_ref'] == payload['external_ref'] for item in stored):
                     return httpx.Response(409)
                 stored.append(payload)
@@ -375,6 +394,7 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_MODE": "ticket-local" if local else "conversation-preview",
             "SUPPORT_LOCAL_TICKET_REPLIES": "true" if local else "false",
             "SUPPORT_LOCAL_REV_REPLIES": "true" if rev_replies or not local else "false",
+            "SUPPORT_LOCAL_REV_AAT": aat if native else "",
             "SUPPORT_CONVERSATION_TOKEN": "conversation-test", "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
@@ -413,11 +433,20 @@ class SupportTest(unittest.TestCase):
                 self.assertIn(form["message"], preview.get(path).text)
                 if rev_replies:
                     form = {**form, "csrf": login(preview, "reply-reader"), "message": "依頼者の追加情報"}
+                    if native:
+                        session_subject["value"] = accounts[3]["devrev_user_id"]
+                        self.assertEqual(preview.post(path + "/replies", data=form).status_code, 502)
+                        self.assertEqual(len(stored), 1)
+                        session_subject["value"] = accounts[1]["devrev_user_id"]
                     self.assertEqual(preview.post(path + "/replies", data=form, follow_redirects=False).status_code, 303)
                     self.assertEqual(len(stored), 2)
                     self.assertTrue(stored[-1]["external_ref"].startswith("kon-support-reply/rev/"))
                     self.assertTrue(stored[-1]["body"].endswith(form["message"]))
-                    self.assertIn("サポートサイト経由", stored[-1]["body"])
+                    if native:
+                        self.assertEqual(stored[-1]["body"], form["message"])
+                        self.assertEqual(stored[-1]["created_by"]["type"], "rev_user")
+                    else:
+                        self.assertIn("サポートサイト経由", stored[-1]["body"])
                     login(preview, "reply-staff")
                     detail = preview.get(path).text
                     self.assertIn("依頼者（Rev）", detail)
