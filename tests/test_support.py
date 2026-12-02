@@ -388,3 +388,56 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual(len(stored), 1)
                 login(preview, "reply-reader")
                 self.assertIn(form["message"], preview.get(path).text)
+
+    def test_local_ticket_reader_is_loopback_only_and_does_not_post(self):
+        ticket_id = "don:core:dvrv-jp-1:devo/test:ticket/110"
+        account = {
+            "id": "1" * 32, "username": "local-rev", "role": "rev",
+            "devrev_user_id": "don:identity:dvrv-jp-1:devo/test:revu/1",
+            "password_hash": generate_password_hash("support-demo-2026", method="pbkdf2:sha256"),
+        }
+        work = {
+            "id": ticket_id, "display_id": "TKT-110", "type": "ticket", "title": "検証チケット",
+            "visibility": {"label": "external"}, "reported_by": [{"id": account["devrev_user_id"]}],
+        }
+
+        def read(request):
+            self.assertEqual(request.method, "GET")
+            if request.url.path == "/works.list":
+                return httpx.Response(200, json={"works": [work]})
+            if request.url.path == "/works.get":
+                return httpx.Response(200, json={"work": work})
+            self.assertEqual(request.url.path, "/timeline-entries.list")
+            self.assertEqual(request.url.params.get_list("visibility"), ["external"])
+            return httpx.Response(200, json={"timeline_entries": [
+                {"type": "timeline_comment", "visibility": "external", "body": "公開済みの返信"},
+                {"type": "timeline_comment", "visibility": "internal", "body": "社内専用の返信"},
+            ]})
+
+        def client_for(token):
+            return httpx.Client(base_url="https://api.devrev.ai", transport=httpx.MockTransport(read))
+
+        with patch.dict(os.environ, {
+            "VERCEL": "", "VERCEL_ENV": "", "SUPPORT_MODE": "ticket-local",
+            "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40, "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
+            "SUPPORT_TICKET_TOKEN": "read-test", "SUPPORT_TICKET_FIXTURES": f"TKT-110={ticket_id}",
+            "SUPPORT_TICKET_REPLY_TOKEN": "write-test", "SUPPORT_TICKET_REPLY_FIXTURE": ticket_id,
+        }), patch("sites.support.main.ticket_client", side_effect=client_for), patch(
+            "sites.support.main.get_db", side_effect=AssertionError("Unexpected database access")
+        ):
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            with TestClient(preview_app, base_url="http://127.0.0.1", client=("127.0.0.1", 12345)) as browser:
+                token = login(browser, "local-rev")
+                self.assertEqual(browser.get("/support/").url.path, "/support/tickets")
+                self.assertIn("TKT-110", browser.get("/support/tickets").text)
+                detail = browser.get("/support/tickets/TKT-110").text
+                self.assertIn("公開済みの返信", detail)
+                self.assertNotIn("社内専用の返信", detail)
+                self.assertNotIn("返信する", detail)
+                self.assertEqual(browser.get("/support/tickets/TKT-111").status_code, 404)
+                for endpoint in ("/support/chat", "/support/tickets/TKT-110/replies"):
+                    self.assertEqual(browser.post(endpoint, data={"csrf": token, "message": "拒否確認"}).status_code, 404)
+                self.assertEqual(browser.get("/support/", headers={"Host": "elsewhere.test"}).status_code, 400)
+            with TestClient(preview_app, base_url="http://127.0.0.1", client=("192.0.2.1", 12345)) as remote:
+                self.assertEqual(remote.get("/support/").status_code, 403)

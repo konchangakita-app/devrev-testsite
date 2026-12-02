@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.config_store import resolved_secret_key
@@ -33,8 +34,10 @@ templates = Jinja2Templates(directory=ROOT / "templates")
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="support-static")
 app.include_router(agent_router)
+
+
 def support_db():
-    if settings().mode == "conversation-preview":
+    if settings().uses_configured_accounts:
         yield None
     else:
         yield from get_db()
@@ -53,7 +56,12 @@ class SupportSessionMiddleware:
         cfg = settings()
         if not cfg.enabled:
             return await self.app(scope, receive, send)
-        source = cfg.preview_session_key if cfg.mode == "conversation-preview" else resolved_secret_key()
+        local_tickets = cfg.mode == "ticket-local"
+        if local_tickets and scope["type"] == "http":
+            client = scope.get("client")
+            if not client or client[0] not in {"127.0.0.1", "::1"}:
+                return await JSONResponse({"detail": "ローカル端末から開いてください。"}, 403)(scope, receive, send)
+        source = cfg.preview_session_key if cfg.uses_configured_accounts else resolved_secret_key()
         key = digest(source.encode(), b"support-session", "sha256").hex()
         middleware = SessionMiddleware(
             self.app,
@@ -62,8 +70,10 @@ class SupportSessionMiddleware:
             path="/support",
             max_age=8 * 3600,
             same_site="lax",
-            https_only=settings().mode != "demo",
+            https_only=cfg.mode not in {"demo", "ticket-local"},
         )
+        if local_tickets:
+            middleware = TrustedHostMiddleware(middleware, allowed_hosts=["127.0.0.1", "localhost"])
         return await middleware(scope, receive, send)
 
 
@@ -96,7 +106,7 @@ def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) 
     if not account_id:
         return None
     cfg = settings()
-    if cfg.mode == "conversation-preview":
+    if cfg.uses_configured_accounts:
         return next((account for account in cfg.preview_accounts if account.id == account_id), None)
     return db.get(Account, account_id)
 
@@ -121,7 +131,7 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
         request,
         template,
         {"csrf": request.session["csrf"], "demo": cfg.mode == "demo",
-         "tickets_enabled": cfg.tickets_enabled, **context},
+         "tickets_enabled": cfg.tickets_enabled, "ticket_local": cfg.mode == "ticket-local", **context},
         status_code=status_code,
     )
 
@@ -133,6 +143,8 @@ def csrf_guard(request: Request, csrf: Annotated[str, Form(max_length=128)]) -> 
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request, account: OptionalAccount):
+    if account and settings().mode == "ticket-local":
+        return RedirectResponse("/support/tickets", status_code=303)
     return render(request, "chat.html" if account else "login.html", account=account)
 
 
@@ -145,7 +157,7 @@ def login(
 ):
     cfg = settings()
     name = username.strip()
-    if cfg.mode == "conversation-preview":
+    if cfg.uses_configured_accounts:
         account = next((item for item in cfg.preview_accounts if item.username == name), None)
     else:
         account = db.scalar(select(Account).where(Account.username == name))
@@ -163,7 +175,12 @@ def logout(request: Request):
     return RedirectResponse("/support/", status_code=303)
 
 
-@app.get("/chat")
+def chat_enabled() -> None:
+    if settings().mode == "ticket-local":
+        raise HTTPException(404)
+
+
+@app.get("/chat", dependencies=[Depends(chat_enabled)])
 def chat_history(account: SignedIn, db: Db):
     cfg = settings()
     if isinstance(account, PreviewAccount):
@@ -181,7 +198,7 @@ def chat_history(account: SignedIn, db: Db):
     ]
 
 
-@app.post("/chat", dependencies=[Depends(enabled), Depends(csrf_guard)], status_code=202)
+@app.post("/chat", dependencies=[Depends(chat_enabled), Depends(enabled), Depends(csrf_guard)], status_code=202)
 def send_message(account: SignedIn, db: Db, message: Annotated[str, Form(max_length=4000)]):
     message = clean_message(message)
     cfg = settings()

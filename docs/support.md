@@ -32,13 +32,23 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 
 テストは独自の一時 DB を使用し、DevRev への HTTP はテスト用に差し替えます。
 
+## DevRev テスト組織のチケットをローカルで閲覧
+
+`SUPPORT_MODE=ticket-local` と、下表の `SUPPORT_PREVIEW_ACCOUNTS`、`SUPPORT_PREVIEW_SESSION_KEY`、`SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` を環境変数に設定します。Rev アカウントに依頼者の DevRev ユーザー DON を設定し、`conversation_id` は省略します。対象はテスト組織の検証チケットに絞ります。秘密値はサーバー側の環境に置いてください。
+
+```bash
+python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --no-proxy-headers
+```
+
+ログイン後にチケット一覧を開きます。このモードでは DevRev から顧客公開のチケットと返信を読み取ります。会話・返信の投稿経路は無効です。
+
 ## 環境変数
 
 | 変数 | 用途 |
 |---|---|
-| `SUPPORT_MODE` | 既定は `disabled`。`conversation-preview` は Vercel Preview でサポート画面だけを起動し、履歴を DevRev Conversation に保存する。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
+| `SUPPORT_MODE` | 既定は `disabled`。`ticket-local` はローカル専用の読み取りモード。`conversation-preview` は Vercel Preview でサポート画面だけを起動し、履歴を DevRev Conversation に保存する。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
 | `DATABASE_URL` | ローカルの専用 SQLite、または接続確認用 PostgreSQL |
-| `SUPPORT_PREVIEW_ACCOUNTS` | `conversation-preview` のサーバー専用 JSON 配列。各アカウントに `id`（32桁小文字16進数）、`username`、`password_hash`（Werkzeug PBKDF2-SHA256）、`role`、`devrev_user_id`、`conversation_id` を設定 |
+| `SUPPORT_PREVIEW_ACCOUNTS` | `conversation-preview` または `ticket-local` のサーバー専用 JSON 配列。各アカウントに `id`（32桁小文字16進数）、`username`、`password_hash`（Werkzeug PBKDF2-SHA256）、`role`、`devrev_user_id`、`conversation_id` を設定 |
 | `SUPPORT_PREVIEW_SESSION_KEY` | プレビュー専用の32文字以上のランダムなセッション署名鍵 |
 | `SUPPORT_CONVERSATION_TOKEN` | テスト Conversation のタイムラインを読み書きできるサーバー専用トークン |
 | `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |

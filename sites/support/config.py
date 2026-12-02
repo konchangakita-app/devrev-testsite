@@ -1,4 +1,5 @@
 import os
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -15,17 +16,17 @@ class PreviewAccount(BaseModel):
     password_hash: str = Field(pattern=r"^pbkdf2:sha256:")
     role: Literal["rev", "dev"]
     devrev_user_id: str
-    conversation_id: str = Field(pattern=r"^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+$")
+    conversation_id: str | None = Field(default=None, pattern=r"^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+$")
     team: str | None = None
 
     @model_validator(mode="after")
     def validate_identity(self):
-        tenant = self.conversation_id.split(":")[2:4]
-        identity = self.devrev_user_id.split(":")
-        expected = "revu/" if self.role == "rev" else "devu/"
-        if len(identity) != 5 or identity[:2] != ["don", "identity"] \
-                or identity[2:4] != tenant or not identity[4].startswith(expected):
-            raise ValueError("Preview account and Conversation must belong to the same DevRev tenant")
+        kind = "revu" if self.role == "rev" else "devu"
+        pattern = rf"don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:{kind}/[A-Za-z0-9_-]+"
+        if not re.fullmatch(pattern, self.devrev_user_id):
+            raise ValueError("Configured account must have a matching DevRev user ID")
+        if self.conversation_id and self.conversation_id.split(":")[2:4] != self.devrev_user_id.split(":")[2:4]:
+            raise ValueError("Configured account and Conversation must belong to the same DevRev tenant")
         return self
 
 
@@ -34,7 +35,7 @@ class SupportSettings(BaseSettings):
         env_file=REPO_ROOT / ".env", env_prefix="SUPPORT_", extra="ignore"
     )
 
-    mode: Literal["disabled", "demo", "agent-preview", "conversation-preview"] = "disabled"
+    mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "ticket-local"] = "disabled"
     preview_accounts: list[PreviewAccount] = Field(default_factory=list)
     preview_session_key: str = ""
     conversation_token: str = ""
@@ -52,9 +53,14 @@ class SupportSettings(BaseSettings):
     @model_validator(mode="after")
     def validate_accounts(self):
         for name in ("id", "username", "devrev_user_id", "conversation_id"):
-            if len({getattr(account, name) for account in self.preview_accounts}) != len(self.preview_accounts):
-                raise ValueError(f"Preview account {name} must be unique")
+            values = [value for account in self.preview_accounts if (value := getattr(account, name)) is not None]
+            if len(set(values)) != len(values):
+                raise ValueError(f"Configured account {name} must be unique")
         return self
+
+    @property
+    def uses_configured_accounts(self) -> bool:
+        return self.mode in {"conversation-preview", "ticket-local"}
 
     @property
     def tickets_enabled(self) -> bool:
@@ -78,6 +84,14 @@ class SupportSettings(BaseSettings):
                 os.environ.get("VERCEL_ENV") == "preview"
                 and len(self.preview_session_key) >= 32
                 and bool(self.preview_accounts and self.conversation_token)
+                and all(account.conversation_id for account in self.preview_accounts)
+            )
+        if self.mode == "ticket-local":
+            return (
+                not os.environ.get("VERCEL") and not os.environ.get("VERCEL_ENV")
+                and len(self.preview_session_key) >= 32 and bool(self.preview_accounts)
+                and all(account.role == "rev" for account in self.preview_accounts)
+                and self.tickets_enabled
             )
         return False
 

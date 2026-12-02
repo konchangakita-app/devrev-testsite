@@ -124,7 +124,7 @@ def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
 
 
 def webhook_db():
-    if settings().mode == "conversation-preview":
+    if settings().uses_configured_accounts:
         yield None
     else:
         yield from get_db()

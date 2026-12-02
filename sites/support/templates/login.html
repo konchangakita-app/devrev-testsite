@@ -4,6 +4,7 @@
 {% block content %}
 <section class="panel login-panel">
   <h1>サポートにログイン</h1>
+  {% if ticket_local %}<p>DevRevテスト組織のチケットを閲覧できます。</p>{% endif %}
   {% if demo %}<p>ローカルデモ用のアカウントでログインしてください。</p>{% endif %}
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
   <form class="stack" method="post" action="/support/login">

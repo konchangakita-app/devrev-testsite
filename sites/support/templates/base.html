@@ -12,7 +12,7 @@
     <a class="brand" href="/support/"><strong>KON GROUP</strong><span>サポート</span></a>
     {% if account %}
     <nav aria-label="サポートメニュー">
-      <a href="/support/" {% if request.url.path == '/support/' %}aria-current="page"{% endif %}>会話</a>
+      {% if not ticket_local %}<a href="/support/" {% if request.url.path == '/support/' %}aria-current="page"{% endif %}>会話</a>{% endif %}
       {% if tickets_enabled %}<a href="/support/tickets" {% if request.url.path.startswith('/support/tickets') %}aria-current="page"{% endif %}>チケット</a>{% endif %}
       <form method="post" action="/support/logout">
         <input type="hidden" name="csrf" value="{{ csrf }}">
