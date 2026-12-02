@@ -43,6 +43,7 @@ class SupportSettings(BaseSettings):
     ticket_fixtures: str = ""
     ticket_reply_fixture: str = ""
     ticket_reply_token: str = ""
+    local_ticket_replies: bool = False
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""
@@ -68,9 +69,11 @@ class SupportSettings(BaseSettings):
 
     @property
     def ticket_replies_enabled(self) -> bool:
-        return (
-            self.mode == "conversation-preview" and self.enabled and self.tickets_enabled
-            and bool(self.ticket_reply_fixture and self.ticket_reply_token)
+        allowed_mode = self.mode == "conversation-preview" or (
+            self.mode == "ticket-local" and self.local_ticket_replies
+        )
+        return allowed_mode and self.enabled and self.tickets_enabled and bool(
+            self.ticket_reply_fixture and self.ticket_reply_token
         )
 
     @property
@@ -90,7 +93,6 @@ class SupportSettings(BaseSettings):
             return (
                 not os.environ.get("VERCEL") and not os.environ.get("VERCEL_ENV")
                 and len(self.preview_session_key) >= 32 and bool(self.preview_accounts)
-                and all(account.role == "rev" for account in self.preview_accounts)
                 and self.tickets_enabled
             )
         return False

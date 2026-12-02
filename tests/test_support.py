@@ -312,6 +312,12 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual(preview.post("/support/tickets/TKT-12/replies").status_code, 404)
 
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
+        self.check_ticket_reply_permissions(local=False)
+
+    def test_local_reply_requires_marked_fixture_and_direct_dev_owner(self):
+        self.check_ticket_reply_permissions(local=True)
+
+    def check_ticket_reply_permissions(self, *, local: bool):
         ticket = "don:core:dvrv-jp-1:devo/test:ticket/12"
         other_ticket = "don:core:dvrv-jp-1:devo/test:ticket/13"
         read_token, write_token = "read-test", "write-test"
@@ -349,6 +355,8 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(request.method, "GET")
             if request.url.path == "/works.get":
                 return httpx.Response(200, json={"work": work})
+            if request.url.path == "/works.list":
+                return httpx.Response(200, json={"works": [work]})
             self.assertEqual(request.url.path, "/timeline-entries.list")
             return httpx.Response(200, json={"timeline_entries": stored})
 
@@ -359,7 +367,10 @@ class SupportTest(unittest.TestCase):
             )
 
         with patch.dict(os.environ, {
-            "VERCEL_ENV": "preview", "SUPPORT_MODE": "conversation-preview",
+            "VERCEL": "" if local else "1",
+            "VERCEL_ENV": "" if local else "preview",
+            "SUPPORT_MODE": "ticket-local" if local else "conversation-preview",
+            "SUPPORT_LOCAL_TICKET_REPLIES": "true" if local else "false",
             "SUPPORT_CONVERSATION_TOKEN": "conversation-test", "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
@@ -368,7 +379,8 @@ class SupportTest(unittest.TestCase):
             settings.cache_clear()
             self.addCleanup(settings.cache_clear)
             path = "/support/tickets/TKT-12"
-            with TestClient(preview_app, base_url="https://testserver") as preview:
+            base_url = "http://127.0.0.1" if local else "https://testserver"
+            with TestClient(preview_app, base_url=base_url, client=("127.0.0.1", 12345)) as preview:
                 form = {"csrf": login(preview, "reply-outsider"), "message": "拒否確認", "submission": "c" * 32}
                 self.assertEqual(preview.post(path + "/replies", data=form).status_code, 404)
                 form["csrf"] = login(preview, "reply-reader")
@@ -418,7 +430,7 @@ class SupportTest(unittest.TestCase):
             return httpx.Client(base_url="https://api.devrev.ai", transport=httpx.MockTransport(read))
 
         with patch.dict(os.environ, {
-            "VERCEL": "", "VERCEL_ENV": "", "SUPPORT_MODE": "ticket-local",
+            "VERCEL": "", "VERCEL_ENV": "", "SUPPORT_MODE": "ticket-local", "SUPPORT_LOCAL_TICKET_REPLIES": "false",
             "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40, "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
             "SUPPORT_TICKET_TOKEN": "read-test", "SUPPORT_TICKET_FIXTURES": f"TKT-110={ticket_id}",
             "SUPPORT_TICKET_REPLY_TOKEN": "write-test", "SUPPORT_TICKET_REPLY_FIXTURE": ticket_id,

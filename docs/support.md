@@ -32,7 +32,7 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 
 テストは独自の一時 DB を使用し、DevRev への HTTP はテスト用に差し替えます。
 
-## DevRev テスト組織のチケットをローカルで閲覧
+## DevRev テスト組織のチケットをローカルで検証
 
 `SUPPORT_MODE=ticket-local` と、下表の `SUPPORT_PREVIEW_ACCOUNTS`、`SUPPORT_PREVIEW_SESSION_KEY`、`SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` を環境変数に設定します。Rev アカウントに依頼者の DevRev ユーザー DON を設定し、`conversation_id` は省略します。対象はテスト組織の検証チケットに絞ります。秘密値はサーバー側の環境に置いてください。
 
@@ -40,18 +40,21 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --no-proxy-headers
 ```
 
-ログイン後にチケット一覧を開きます。このモードでは DevRev から顧客公開のチケットと返信を読み取ります。会話・返信の投稿経路は無効です。
+ログイン後にチケット一覧を開きます。このモードでは DevRev から顧客公開のチケットと返信を読み取ります。会話の投稿経路は無効です。返信は既定で無効です。
+
+返信も検証する場合は、直接担当する Dev アカウントを追加し、`SUPPORT_LOCAL_TICKET_REPLIES=true` と下表の返信用設定を指定します。投稿できるのは、読み取り対象でもあり、専用チケットの DON と検証用外部参照の両方が一致する顧客公開チケットに限ります。Rev アカウントは顧客公開の返信を閲覧できます。
 
 ## 環境変数
 
 | 変数 | 用途 |
 |---|---|
-| `SUPPORT_MODE` | 既定は `disabled`。`ticket-local` はローカル専用の読み取りモード。`conversation-preview` は Vercel Preview でサポート画面だけを起動し、履歴を DevRev Conversation に保存する。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
+| `SUPPORT_MODE` | 既定は `disabled`。`ticket-local` はローカル専用のチケット検証モード。`conversation-preview` は Vercel Preview でサポート画面だけを起動し、履歴を DevRev Conversation に保存する。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
 | `DATABASE_URL` | ローカルの専用 SQLite、または接続確認用 PostgreSQL |
 | `SUPPORT_PREVIEW_ACCOUNTS` | `conversation-preview` または `ticket-local` のサーバー専用 JSON 配列。各アカウントに `id`（32桁小文字16進数）、`username`、`password_hash`（Werkzeug PBKDF2-SHA256）、`role`、`devrev_user_id`、`conversation_id` を設定 |
 | `SUPPORT_PREVIEW_SESSION_KEY` | プレビュー専用の32文字以上のランダムなセッション署名鍵 |
 | `SUPPORT_CONVERSATION_TOKEN` | テスト Conversation のタイムラインを読み書きできるサーバー専用トークン |
 | `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
+| `SUPPORT_LOCAL_TICKET_REPLIES` | 既定は `false`。ローカルで専用チケットへの返信を検証するときだけ `true` に設定 |
 | `SUPPORT_TICKET_REPLY_FIXTURE`、`SUPPORT_TICKET_REPLY_TOKEN` | 任意。実返信を試す専用チケット DON（読み取り対象にも指定）と、返信用のサーバー専用トークン |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
