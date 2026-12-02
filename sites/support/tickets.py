@@ -96,8 +96,10 @@ class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
-        self.rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
-        self.rev_aat = cfg.local_rev_aat if self.rev_replies else ""
+        local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
+        preview_rev_aat = cfg.preview_rev_aat if cfg.mode == "conversation-preview" and cfg.enabled else ""
+        self.rev_aat = cfg.local_rev_aat if local_rev_replies else preview_rev_aat
+        self.rev_replies = local_rev_replies or bool(preview_rev_aat)
         self.fixtures = {}
         for pair in cfg.ticket_fixtures.split(","):
             display_id, _, object_id = pair.strip().partition("=")

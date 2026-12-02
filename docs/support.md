@@ -57,6 +57,7 @@ python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --
 | `SUPPORT_LOCAL_TICKET_REPLIES` | 既定は `false`。ローカルで専用チケットへの返信を検証するときだけ `true` に設定 |
 | `SUPPORT_LOCAL_REV_REPLIES` | 既定は `false`。ローカルの専用チケットで依頼者本人の返信も試す場合に設定 |
 | `SUPPORT_LOCAL_REV_AAT` | 任意。Rev 本人としての投稿を検証する際の、同じテスト組織のサーバー専用アプリ認証トークン |
+| `SUPPORT_PREVIEW_REV_AAT` | 任意。`conversation-preview` の Vercel Preview で、専用チケットの依頼者本人からの返信を検証するための、同じテスト組織のサーバー専用アプリ認証トークン。依頼者アカウントの `rev_user_ref` と返信用設定も必要です。認証・本人確認に失敗した場合は投稿を中止します |
 | `SUPPORT_TICKET_REPLY_FIXTURE`、`SUPPORT_TICKET_REPLY_TOKEN` | 任意。実返信を試す専用チケット DON（読み取り対象にも指定）と、返信用のサーバー専用トークン |
 | `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
 | `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |

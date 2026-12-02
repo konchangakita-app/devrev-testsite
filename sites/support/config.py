@@ -47,6 +47,7 @@ class SupportSettings(BaseSettings):
     local_ticket_replies: bool = False
     local_rev_replies: bool = False
     local_rev_aat: str = ""
+    preview_rev_aat: str = ""
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""

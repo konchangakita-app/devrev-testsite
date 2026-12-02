@@ -323,6 +323,9 @@ class SupportTest(unittest.TestCase):
     def test_local_native_rev_reply_checks_session_subject_and_author(self):
         self.check_ticket_reply_permissions(local=True, rev_replies=True, native=True)
 
+    def test_preview_native_rev_reply_checks_session_subject_and_author(self):
+        self.check_ticket_reply_permissions(local=False, rev_replies=True, native=True)
+
     def check_ticket_reply_permissions(self, *, local: bool, rev_replies: bool = False, native: bool = False):
         ticket = "don:core:dvrv-jp-1:devo/test:ticket/12"
         other_ticket = "don:core:dvrv-jp-1:devo/test:ticket/13"
@@ -394,7 +397,8 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_MODE": "ticket-local" if local else "conversation-preview",
             "SUPPORT_LOCAL_TICKET_REPLIES": "true" if local else "false",
             "SUPPORT_LOCAL_REV_REPLIES": "true" if rev_replies or not local else "false",
-            "SUPPORT_LOCAL_REV_AAT": aat if native else "",
+            "SUPPORT_LOCAL_REV_AAT": aat if native and local else "",
+            "SUPPORT_PREVIEW_REV_AAT": aat if native and not local else "",
             "SUPPORT_CONVERSATION_TOKEN": "conversation-test", "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
@@ -451,6 +455,13 @@ class SupportTest(unittest.TestCase):
                     detail = preview.get(path).text
                     self.assertIn("依頼者（Rev）", detail)
                     self.assertIn(form["message"], detail)
+            if native and not local:
+                with patch.dict(os.environ, {"VERCEL_ENV": "production"}):
+                    settings.cache_clear()
+                    with TestClient(preview_app, base_url=base_url) as production:
+                        self.assertEqual(production.post(path + "/replies", data=form).status_code, 404)
+                    self.assertEqual(len(stored), 2)
+                settings.cache_clear()
 
     def test_local_ticket_reader_is_loopback_only_and_does_not_post(self):
         ticket_id = "don:core:dvrv-jp-1:devo/test:ticket/110"
