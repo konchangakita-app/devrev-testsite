@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 from fastapi import HTTPException
@@ -96,6 +97,7 @@ class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
+        self.notes_enabled = cfg.ticket_notes_enabled
         local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
         preview_rev_aat = cfg.preview_rev_aat if cfg.mode == "conversation-preview" and cfg.enabled else ""
         self.rev_aat = cfg.local_rev_aat if local_rev_replies else preview_rev_aat
@@ -243,7 +245,13 @@ class PreviewTickets:
 
     def reply_to(
         self, display_id: str, account: PreviewAccount, writer: httpx.Client, message: str, submission: str,
+        *, visibility: Literal["external", "internal"] = "external",
     ) -> None:
+        internal = visibility == "internal"
+        if internal and not self.notes_enabled:
+            raise HTTPException(404, "チケットが見つかりません。")
+        if internal and account.role != "dev":
+            raise HTTPException(403, "社内メモを追加する権限がありません。")
         if not self.reply_fixture or self.fixtures.get(display_id) != self.reply_fixture:
             raise HTTPException(404, "チケットが見つかりません。")
         work = self.work_for(display_id, account)
@@ -251,13 +259,15 @@ class PreviewTickets:
             raise HTTPException(403, "このチケットには返信できません。")
 
         prefix = REV_REPLY_REFERENCE if account.role == "rev" else "kon-support-reply/"
+        if internal:
+            prefix = "kon-support-note/"
         reference = f"{prefix}{account.id}/{submission}"
         rev_native = account.role == "rev" and bool(self.rev_aat)
         rev_proxy = account.role == "rev" and not rev_native
         body = REV_REPLY_PREFIX + message if rev_proxy else message
         payload = {
             "object": work["id"], "type": "timeline_comment", "body": body,
-            "body_type": "text", "visibility": "external", "external_ref": reference,
+            "body_type": "text", "visibility": visibility, "external_ref": reference,
         }
         if rev_proxy:
             payload["labels"] = [REV_REPLY_LABEL]
@@ -265,17 +275,19 @@ class PreviewTickets:
         try:
             response = writer.post("/timeline-entries.create", json=payload, headers=headers)
             response.raise_for_status()
-            if rev_native:
+            if internal or rev_native:
                 entry = response.json().get("timeline_entry") or {}
-                if not self.is_rev_author(entry, account):
+                if internal and entry.get("visibility") != "internal":
+                    raise HTTPException(502, "DevRevで社内メモの公開範囲を確認できませんでした。")
+                if rev_native and not self.is_rev_author(entry, account):
                     raise HTTPException(502, "返信は保存されましたが、DevRevの投稿者をご確認ください。")
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in {400, 409}:
                 for entry in self.pages("timeline-entries.list", "timeline_entries",
-                                        object=work["id"], visibility="external"):
+                                        object=work["id"], visibility=visibility):
                     if entry.get("external_ref") == reference:
                         if (
-                            entry.get("object") == work["id"] and entry.get("visibility") == "external"
+                            entry.get("object") == work["id"] and entry.get("visibility") == visibility
                             and entry.get("type") == "timeline_comment" and entry.get("body") == body
                             and (not rev_native or self.is_rev_author(entry, account))
                         ):
@@ -285,7 +297,7 @@ class PreviewTickets:
         except httpx.RequestError:
             raise HTTPException(502, "返信の結果を取得できませんでした。履歴をご確認ください。") from None
         except ValueError:
-            raise HTTPException(502, "返信の投稿者情報を取得できませんでした。履歴をご確認ください。") from None
+            raise HTTPException(502, "保存結果を確認できませんでした。履歴をご確認ください。") from None
 
 
     @staticmethod

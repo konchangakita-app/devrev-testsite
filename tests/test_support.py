@@ -326,7 +326,12 @@ class SupportTest(unittest.TestCase):
     def test_preview_native_rev_reply_checks_session_subject_and_author(self):
         self.check_ticket_reply_permissions(local=False, rev_replies=True, native=True)
 
-    def check_ticket_reply_permissions(self, *, local: bool, rev_replies: bool = False, native: bool = False):
+    def test_preview_internal_notes_require_direct_dev_and_stay_hidden_from_rev(self):
+        self.check_ticket_reply_permissions(local=False, notes=True)
+
+    def check_ticket_reply_permissions(
+        self, *, local: bool, rev_replies: bool = False, native: bool = False, notes: bool = False,
+    ):
         ticket = "don:core:dvrv-jp-1:devo/test:ticket/12"
         other_ticket = "don:core:dvrv-jp-1:devo/test:ticket/13"
         read_token, write_token = "read-test", "write-test"
@@ -368,7 +373,12 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual((request.method, request.url.path), ("POST", "/timeline-entries.create"))
                 payload = json.loads(request.content)
                 self.assertEqual(payload["object"], ticket)
-                self.assertEqual(payload["visibility"], "external")
+                if payload["external_ref"].startswith("kon-support-note/"):
+                    self.assertTrue(notes)
+                    self.assertEqual(authorization, f"Bearer {write_token}")
+                    self.assertEqual(payload["visibility"], "internal")
+                else:
+                    self.assertEqual(payload["visibility"], "external")
                 if payload["external_ref"].startswith("kon-support-reply/rev/") and native:
                     self.assertEqual(authorization, f"Bearer {rev_session}")
                     payload["created_by"] = {"type": "rev_user", "id": accounts[1]["devrev_user_id"]}
@@ -383,6 +393,8 @@ class SupportTest(unittest.TestCase):
             if request.url.path == "/works.list":
                 return httpx.Response(200, json={"works": [work]})
             self.assertEqual(request.url.path, "/timeline-entries.list")
+            if notes and request.url.params.get_list("visibility") == ["internal"]:
+                return httpx.Response(200, json={"timeline_entries": [e for e in stored if e["visibility"] == "internal"]})
             return httpx.Response(200, json={"timeline_entries": stored})
 
         def client_for(token):
@@ -399,6 +411,7 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_LOCAL_REV_REPLIES": "true" if rev_replies or not local else "false",
             "SUPPORT_LOCAL_REV_AAT": aat if native and local else "",
             "SUPPORT_PREVIEW_REV_AAT": aat if native and not local else "",
+            "SUPPORT_PREVIEW_TICKET_NOTES": "true" if notes or local else "false",
             "SUPPORT_CONVERSATION_TOKEN": "conversation-test", "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
@@ -423,6 +436,9 @@ class SupportTest(unittest.TestCase):
                     self.assertEqual(preview.post(path + "/replies", data=form).status_code, 403)
                 form["csrf"] = login(preview, "reply-staff")
                 self.assertIn("返信する", preview.get(path).text)
+                if not notes:
+                    self.assertNotIn("社内メモを追加する", preview.get(path).text)
+                    self.assertEqual(preview.post(path + "/notes", data=form).status_code, 404)
                 self.assertEqual(preview.post("/support/tickets/TKT-13/replies", data=form).status_code, 404)
                 work["external_ref"] = "ordinary-ticket"
                 self.assertEqual(preview.post(path + "/replies", data=form).status_code, 403)
@@ -455,11 +471,34 @@ class SupportTest(unittest.TestCase):
                     detail = preview.get(path).text
                     self.assertIn("依頼者（Rev）", detail)
                     self.assertIn(form["message"], detail)
-            if native and not local:
+                if notes:
+                    note_path = path + "/notes"
+                    form = {**form, "message": "担当者向けの社内メモ", "visibility": "external"}
+                    form["csrf"] = login(preview, "reply-reader")
+                    self.assertNotIn("社内メモを追加する", preview.get(path).text)
+                    self.assertEqual(preview.post(note_path, data=form).status_code, 403)
+                    form["csrf"] = login(preview, "reply-outsider")
+                    self.assertEqual(preview.post(note_path, data=form).status_code, 404)
+                    form["csrf"] = login(preview, "reply-staff")
+                    self.assertIn("社内メモを追加する", preview.get(path).text)
+                    self.assertEqual(preview.post("/support/tickets/TKT-13/notes", data=form).status_code, 404)
+                    self.assertEqual(preview.post(note_path, data={**form, "csrf": "invalid"}).status_code, 403)
+                    work["external_ref"] = "ordinary-ticket"
+                    self.assertEqual(preview.post(note_path, data=form).status_code, 403)
+                    work["external_ref"] = "support-reply-preview-test"
+                    self.assertEqual(len(stored), 1)
+                    for _ in range(2):
+                        self.assertEqual(preview.post(note_path, data=form, follow_redirects=False).status_code, 303)
+                    self.assertEqual(len(stored), 2)
+                    self.assertIn(form["message"], preview.get(path).text)
+                    login(preview, "reply-reader")
+                    self.assertNotIn(form["message"], preview.get(path).text)
+            if (native or notes) and not local:
                 with patch.dict(os.environ, {"VERCEL_ENV": "production"}):
                     settings.cache_clear()
                     with TestClient(preview_app, base_url=base_url) as production:
-                        self.assertEqual(production.post(path + "/replies", data=form).status_code, 404)
+                        endpoint = "/notes" if notes else "/replies"
+                        self.assertEqual(production.post(path + endpoint, data=form).status_code, 404)
                     self.assertEqual(len(stored), 2)
                 settings.cache_clear()
 

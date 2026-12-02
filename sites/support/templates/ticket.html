@@ -38,4 +38,16 @@
   </form>
   {% endif %}
 </section>
+{% if note_enabled %}
+<section class="panel">
+  <h2>社内メモ</h2>
+  <form class="composer" action="/support/tickets/{{ ticket.id }}/notes" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="submission" value="{{ submission }}">
+    <label for="note">Devユーザーのみ閲覧できるメモ</label>
+    <textarea id="note" name="message" rows="3" maxlength="4000" required></textarea>
+    <div class="composer-footer"><button type="submit">社内メモを追加する</button></div>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

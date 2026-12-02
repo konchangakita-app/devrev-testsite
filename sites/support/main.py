@@ -253,6 +253,11 @@ def reply_enabled() -> None:
         raise HTTPException(404)
 
 
+def note_enabled() -> None:
+    if not settings().ticket_notes_enabled:
+        raise HTTPException(404)
+
+
 @app.get("/tickets", response_class=HTMLResponse)
 def tickets(request: Request, account: OptionalAccount, db: Db):
     if account is None:
@@ -298,6 +303,7 @@ def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id:
         request, "ticket.html", account=account, ticket=ticket,
         replies=replies,
         reply_enabled=cfg.mode == "demo" or ticket.reply_allowed,
+        note_enabled=cfg.ticket_notes_enabled and account.role == "dev" and ticket.reply_allowed,
         submission=uuid4().hex,
     )
 
@@ -321,6 +327,20 @@ def reply(
                  body=message, visibility="external"))
     db.commit()
     return RedirectResponse(f"/support/tickets/{ticket.id}", status_code=303)
+
+
+@app.post("/tickets/{ticket_id}/notes", dependencies=[Depends(note_enabled), Depends(csrf_guard)])
+def add_ticket_note(
+    account: SignedIn, ticket_id: str, message: Annotated[str, Form(max_length=4000)],
+    submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+):
+    if not isinstance(account, PreviewAccount):
+        raise HTTPException(404)
+    cfg = settings()
+    message = clean_message(message)
+    with ticket_client(cfg.ticket_token) as reader, ticket_client(cfg.ticket_reply_token) as writer:
+        PreviewTickets(cfg, reader).reply_to(ticket_id, account, writer, message, submission, visibility="internal")
+    return RedirectResponse(f"/support/tickets/{ticket_id}", status_code=303)
 
 
 preview_app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)

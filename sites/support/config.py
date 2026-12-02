@@ -44,6 +44,7 @@ class SupportSettings(BaseSettings):
     ticket_fixtures: str = ""
     ticket_reply_fixture: str = ""
     ticket_reply_token: str = ""
+    preview_ticket_notes: bool = False
     local_ticket_replies: bool = False
     local_rev_replies: bool = False
     local_rev_aat: str = ""
@@ -79,6 +80,10 @@ class SupportSettings(BaseSettings):
         return allowed_mode and self.enabled and self.tickets_enabled and bool(
             self.ticket_reply_fixture and self.ticket_reply_token
         )
+
+    @property
+    def ticket_notes_enabled(self) -> bool:
+        return self.mode == "conversation-preview" and self.preview_ticket_notes and self.ticket_replies_enabled
 
     @property
     def enabled(self) -> bool:
