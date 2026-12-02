@@ -317,7 +317,10 @@ class SupportTest(unittest.TestCase):
     def test_local_reply_requires_marked_fixture_and_direct_dev_owner(self):
         self.check_ticket_reply_permissions(local=True)
 
-    def check_ticket_reply_permissions(self, *, local: bool):
+    def test_local_rev_can_reply_only_to_own_marked_ticket(self):
+        self.check_ticket_reply_permissions(local=True, rev_replies=True)
+
+    def check_ticket_reply_permissions(self, *, local: bool, rev_replies: bool = False):
         ticket = "don:core:dvrv-jp-1:devo/test:ticket/12"
         other_ticket = "don:core:dvrv-jp-1:devo/test:ticket/13"
         read_token, write_token = "read-test", "write-test"
@@ -330,7 +333,7 @@ class SupportTest(unittest.TestCase):
             }
             for i, (name, role, kind) in enumerate((
                 ("reply-staff", "dev", "devu"), ("reply-reader", "rev", "revu"),
-                ("reply-outsider", "dev", "devu"),
+                ("reply-outsider", "dev", "devu"), ("reply-other-rev", "rev", "revu"),
             ), 1)
         ]
         work = {
@@ -347,7 +350,7 @@ class SupportTest(unittest.TestCase):
                 payload = json.loads(request.content)
                 self.assertEqual(payload["object"], ticket)
                 self.assertEqual(payload["visibility"], "external")
-                if stored:
+                if any(item['external_ref'] == payload['external_ref'] for item in stored):
                     return httpx.Response(409)
                 stored.append(payload)
                 return httpx.Response(201, json={"timeline_entry": payload})
@@ -371,6 +374,7 @@ class SupportTest(unittest.TestCase):
             "VERCEL_ENV": "" if local else "preview",
             "SUPPORT_MODE": "ticket-local" if local else "conversation-preview",
             "SUPPORT_LOCAL_TICKET_REPLIES": "true" if local else "false",
+            "SUPPORT_LOCAL_REV_REPLIES": "true" if rev_replies or not local else "false",
             "SUPPORT_CONVERSATION_TOKEN": "conversation-test", "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
@@ -383,9 +387,16 @@ class SupportTest(unittest.TestCase):
             with TestClient(preview_app, base_url=base_url, client=("127.0.0.1", 12345)) as preview:
                 form = {"csrf": login(preview, "reply-outsider"), "message": "拒否確認", "submission": "c" * 32}
                 self.assertEqual(preview.post(path + "/replies", data=form).status_code, 404)
+                form["csrf"] = login(preview, "reply-other-rev")
+                self.assertEqual(preview.post(path + "/replies", data=form).status_code, 404)
                 form["csrf"] = login(preview, "reply-reader")
-                self.assertNotIn("返信する", preview.get(path).text)
-                self.assertEqual(preview.post(path + "/replies", data=form).status_code, 403)
+                if rev_replies:
+                    self.assertIn("返信する", preview.get(path).text)
+                    self.assertEqual(preview.post(path + "/replies", data={**form, "csrf": "invalid"}).status_code, 403)
+                    self.assertEqual(preview.post("/support/tickets/TKT-13/replies", data=form).status_code, 404)
+                else:
+                    self.assertNotIn("返信する", preview.get(path).text)
+                    self.assertEqual(preview.post(path + "/replies", data=form).status_code, 403)
                 form["csrf"] = login(preview, "reply-staff")
                 self.assertIn("返信する", preview.get(path).text)
                 self.assertEqual(preview.post("/support/tickets/TKT-13/replies", data=form).status_code, 404)
@@ -400,6 +411,17 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual(len(stored), 1)
                 login(preview, "reply-reader")
                 self.assertIn(form["message"], preview.get(path).text)
+                if rev_replies:
+                    form = {**form, "csrf": login(preview, "reply-reader"), "message": "依頼者の追加情報"}
+                    self.assertEqual(preview.post(path + "/replies", data=form, follow_redirects=False).status_code, 303)
+                    self.assertEqual(len(stored), 2)
+                    self.assertTrue(stored[-1]["external_ref"].startswith("kon-support-reply/rev/"))
+                    self.assertTrue(stored[-1]["body"].endswith(form["message"]))
+                    self.assertIn("サポートサイト経由", stored[-1]["body"])
+                    login(preview, "reply-staff")
+                    detail = preview.get(path).text
+                    self.assertIn("依頼者（Rev）", detail)
+                    self.assertIn(form["message"], detail)
 
     def test_local_ticket_reader_is_loopback_only_and_does_not_post(self):
         ticket_id = "don:core:dvrv-jp-1:devo/test:ticket/110"

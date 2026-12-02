@@ -11,6 +11,10 @@ from .config import PreviewAccount, SupportSettings
 from .store import Account
 
 TicketAccount = Account | PreviewAccount
+REV_REPLY_REFERENCE = "kon-support-reply/rev/"
+REV_REPLY_PREFIX = "【依頼者（Rev）からの返信・サポートサイト経由】\n"
+REV_REPLY_LABEL = "kon-support-source-rev"
+
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,7 @@ class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
+        self.rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
         self.fixtures = {}
         for pair in cfg.ticket_fixtures.split(","):
             display_id, _, object_id = pair.strip().partition("=")
@@ -142,18 +147,33 @@ class PreviewTickets:
         return work
 
     def can_reply(self, work: dict, account: TicketAccount) -> bool:
-        return (
-            bool(self.reply_fixture) and work["id"] == self.reply_fixture
-            and (work.get("visibility") or {}).get("label") == "external"
-            and (work.get("external_ref") or "").startswith("support-reply-preview-")
-            and account.role == "dev" and account.devrev_user_id in refs(work.get("owned_by"))
-        )
+        if (
+            not self.reply_fixture or work["id"] != self.reply_fixture
+            or (work.get("visibility") or {}).get("label") != "external"
+            or not (work.get("external_ref") or "").startswith("support-reply-preview-")
+        ):
+            return False
+        if account.role == "rev":
+            return self.rev_replies and account.devrev_user_id in refs(work.get("reported_by"))
+        return account.devrev_user_id in refs(work.get("owned_by"))
+
+    @staticmethod
+    def comment(entry: dict) -> PreviewComment:
+        body = entry["body"]
+        if (
+            entry["visibility"] == "external"
+            and (entry.get("external_ref") or "").startswith(REV_REPLY_REFERENCE)
+            and REV_REPLY_LABEL in (entry.get("labels") or [])
+            and body.startswith(REV_REPLY_PREFIX)
+        ):
+            return PreviewComment(author="依頼者（Rev）", body=body.removeprefix(REV_REPLY_PREFIX), visibility="external")
+        return PreviewComment(author="サポート", body=body, visibility=entry["visibility"])
 
     def detail_for(self, display_id: str, account: TicketAccount) -> tuple[PreviewTicket, list[PreviewComment]]:
         work = self.work_for(display_id, account)
         visibility = ["external", "internal"] if account.role == "dev" else ["external"]
         replies = [
-            PreviewComment(author="サポート", body=entry["body"], visibility=entry["visibility"])
+            self.comment(entry)
             for entry in self.pages("timeline-entries.list", "timeline_entries",
                                     object=work["id"], visibility=visibility)
             if entry.get("type") == "timeline_comment"
@@ -170,11 +190,15 @@ class PreviewTickets:
         if not self.can_reply(work, account):
             raise HTTPException(403, "このチケットには返信できません。")
 
-        reference = f"kon-support-reply/{account.id}/{submission}"
+        prefix = REV_REPLY_REFERENCE if account.role == "rev" else "kon-support-reply/"
+        reference = f"{prefix}{account.id}/{submission}"
+        body = REV_REPLY_PREFIX + message if account.role == "rev" else message
         payload = {
-            "object": work["id"], "type": "timeline_comment", "body": message,
+            "object": work["id"], "type": "timeline_comment", "body": body,
             "body_type": "text", "visibility": "external", "external_ref": reference,
         }
+        if account.role == "rev":
+            payload["labels"] = [REV_REPLY_LABEL]
         try:
             response = writer.post("/timeline-entries.create", json=payload)
             response.raise_for_status()
@@ -185,7 +209,7 @@ class PreviewTickets:
                     if entry.get("external_ref") == reference:
                         if (
                             entry.get("object") == work["id"] and entry.get("visibility") == "external"
-                            and entry.get("type") == "timeline_comment" and entry.get("body") == message
+                            and entry.get("type") == "timeline_comment" and entry.get("body") == body
                         ):
                             return
                         raise HTTPException(409, "同じ送信IDで別の返信が保存されています。") from None

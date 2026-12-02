@@ -44,6 +44,7 @@ class SupportSettings(BaseSettings):
     ticket_reply_fixture: str = ""
     ticket_reply_token: str = ""
     local_ticket_replies: bool = False
+    local_rev_replies: bool = False
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""
