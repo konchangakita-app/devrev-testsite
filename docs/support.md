@@ -64,6 +64,13 @@ python -m unittest discover -s tests -p 'test_support.py' -v
 4. **投稿は読み取りとは別の明示承認後に行う。** 読み取り対象のうち、専用の `SUPPORT_TICKET_REPLY_FIXTURE` と `support-reply-preview-` で始まる外部参照の両方が一致する顧客公開のテストチケットだけを使う。投稿は直接担当の Dev アカウントに限定し、`timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
 
 
+## 専用チケットへの返信の検証（2026-12-02）
+
+- `kon-testtest-111` に連絡先を持たない架空の Rev ユーザーと、今回専用の `TKT-110` を作成した。
+- Vercel Preview で直接担当の Dev アカウントが返信を送信し、DevRev のタイムラインを直接取得した。本文が一致する `external` コメントは 1 件で、投稿者は今回使用したトークンの Dev ユーザーだった。新しい Chrome セッションで依頼者の Rev アカウントにログインし、同じ返信を確認した。
+- 未ログインは 401、担当外の Dev は 404、閲覧権限のみの Rev と CSRF トークンが無効な担当 Dev は 403 だった。いずれも DevRev に返信を作成しなかった。
+- 実顧客チケットへの投稿と既存本番環境の変更は行っていない。テスト返信は `TKT-110` に検証記録として残した。
+
 ## DevRev Conversation への履歴保存の検証（2026-12-02）
 
 - `conversation-preview` の Vercel Preview でログインし、同じ会話で質問を 2 回送信した。都道府県名を省いた追質問でも京都を引き継いだ。
