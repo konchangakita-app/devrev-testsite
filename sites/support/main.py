@@ -377,7 +377,8 @@ def tickets(request: Request, account: OptionalAccount, db: Db):
     else:
         with ticket_client(cfg.ticket_token) as api:
             items = PreviewTickets(cfg, api).list_for(account)
-    return render(request, "tickets.html", account=account, tickets=items)
+    return render(request, "tickets.html", account=account, tickets=items,
+                  create_enabled=cfg.ticket_creation_enabled and isinstance(account, PreviewAccount) and account.role == "rev")
 
 
 def ticket_for(ticket_id: str, account: Account, db: Session) -> Ticket:
@@ -391,6 +392,34 @@ def ticket_client(token: str) -> httpx.Client:
     return httpx.Client(
         base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=5,
     )
+
+
+def require_ticket_creation(account: SignedIn) -> PreviewAccount:
+    if not settings().ticket_creation_enabled or not isinstance(account, PreviewAccount) or account.role != "rev":
+        raise HTTPException(403, "チケットを作成する権限がありません。")
+    return account
+
+
+TicketCreator = Annotated[PreviewAccount, Depends(require_ticket_creation)]
+
+
+@app.get("/tickets/new", response_class=HTMLResponse)
+def new_ticket(request: Request, account: TicketCreator):
+    return render(request, "ticket_new.html", account=account, submission=uuid4().hex)
+
+
+@app.post("/tickets/new", dependencies=[Depends(enabled), Depends(csrf_guard)])
+def create_ticket(
+    account: TicketCreator,
+    title: Annotated[str, Form(max_length=160)],
+    body: Annotated[str, Form(max_length=4000)],
+    submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+):
+    title, body = clean_message(title), clean_message(body)
+    cfg = settings()
+    with ticket_client(cfg.ticket_token) as api:
+        display_id = PreviewTickets(cfg, api).create_for(account, title, body, submission)
+    return RedirectResponse(f"/support/tickets/{display_id}", status_code=303)
 
 
 @app.get("/tickets/{ticket_id}", response_class=HTMLResponse)

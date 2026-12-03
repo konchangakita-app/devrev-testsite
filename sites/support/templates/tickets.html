@@ -2,6 +2,7 @@
 {% block title %}チケット{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>チケット</h1><p>閲覧できるお問い合わせの一覧です。</p></div>
+{% if create_enabled %}<p><a href="/support/tickets/new">チケットを作成</a></p>{% endif %}
 <section class="panel" aria-label="チケット一覧">
   {% if tickets %}
   <ul class="ticket-list">

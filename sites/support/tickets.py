@@ -96,6 +96,7 @@ def project(work: dict, account: TicketAccount, *, reply_allowed: bool = False) 
 class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
+        self.create_part = cfg.preview_ticket_create_part if cfg.ticket_creation_enabled else ""
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
         self.notes_enabled = cfg.ticket_notes_enabled
         local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
@@ -146,6 +147,52 @@ class PreviewTickets:
             return account.team
         return None
 
+    def created_for(self, work: dict, account: TicketAccount) -> bool:
+        if not self.create_part or account.role != "rev":
+            return False
+        reference = work.get("external_ref") or ""
+        prefix = f"support-created-preview/{account.devrev_user_id}/"
+        return (
+            reference.startswith(prefix) and bool(re.fullmatch(r"[a-f0-9]{32}", reference[len(prefix):]))
+            and (work.get("applies_to_part") or {}).get("id") == self.create_part
+            and work.get("type") == "ticket"
+            and refs(work.get("reported_by")) == {account.devrev_user_id}
+        )
+
+    def create_for(self, account: PreviewAccount, title: str, body: str, submission: str) -> str:
+        if not self.create_part or account.role != "rev" or self.create_part.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]:
+            raise HTTPException(403, "チケットを作成する権限がありません。")
+        reference = f"support-created-preview/{account.devrev_user_id}/{submission}"
+
+        def saved_ticket():
+            for work in self.pages("works.list", "works", type="ticket", reported_by=account.devrev_user_id):
+                if work.get("external_ref") == reference:
+                    if not self.created_for(work, account) or work.get("title") != title or work.get("body") != body:
+                        raise HTTPException(409, "同じ送信IDで別のチケットが保存されています。")
+                    return work
+            return None
+
+        work = saved_ticket()
+        if work is None:
+            try:
+                response = self.api.post("/works.create", json={
+                    "type": "ticket", "title": title, "body": body, "applies_to_part": self.create_part,
+                    "reported_by": [account.devrev_user_id], "external_ref": reference,
+                })
+                response.raise_for_status()
+                work = response.json().get("work") or {}
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in {400, 409}:
+                    work = saved_ticket()
+                if work is None:
+                    raise HTTPException(502, "DevRevにチケットを作成できませんでした。") from None
+            except (httpx.RequestError, ValueError):
+                raise HTTPException(502, "作成結果を取得できませんでした。チケット一覧をご確認ください。") from None
+        display_id = work.get("display_id")
+        if not self.created_for(work, account) or not isinstance(display_id, str) or not re.fullmatch(r"TKT-[0-9]+", display_id) or not permitted(work, account):
+            raise HTTPException(502, "作成したチケットの依頼者と公開範囲を確認できませんでした。")
+        return display_id
+
     def list_for(self, account: TicketAccount) -> list[PreviewTicket]:
         team = self.team_for(account)
         filters = [{"reported_by": account.devrev_user_id}] if account.role == "rev" else [
@@ -158,7 +205,8 @@ class PreviewTickets:
             for work in self.pages("works.list", "works", type="ticket", **query):
                 display_id = work.get("display_id")
                 if (
-                    display_id in self.fixtures and work.get("id") == self.fixtures[display_id]
+                    ((display_id in self.fixtures and work.get("id") == self.fixtures[display_id])
+                     or self.created_for(work, account))
                     and work.get("type") == "ticket" and permitted(work, account, team)
                 ):
                     result[display_id] = project(work, account)
@@ -166,11 +214,12 @@ class PreviewTickets:
 
     def work_for(self, display_id: str, account: TicketAccount) -> dict:
         object_id = self.fixtures.get(display_id)
-        if not object_id:
+        if not object_id and not (self.create_part and account.role == "rev" and re.fullmatch(r"TKT-[0-9]+", display_id)):
             raise HTTPException(404, "チケットが見つかりません。")
-        work = self.get("works.get", id=object_id).get("work") or {}
+        work = self.get("works.get", id=object_id or display_id).get("work") or {}
+        selected = work.get("id") == object_id if object_id else self.created_for(work, account)
         if (
-            work.get("id") != object_id or work.get("display_id") != display_id
+            not selected or work.get("display_id") != display_id
             or work.get("type") != "ticket" or not permitted(work, account, self.team_for(account))
         ):
             raise HTTPException(404, "チケットが見つかりません。")

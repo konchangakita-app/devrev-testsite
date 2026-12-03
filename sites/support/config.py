@@ -48,6 +48,9 @@ class SupportSettings(BaseSettings):
     conversation_token: str = ""
     ticket_token: str = ""
     ticket_fixtures: str = ""
+    preview_ticket_create_part: str = Field(
+        default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:part/[A-Za-z0-9]+$",
+    )
     ticket_reply_fixture: str = ""
     ticket_reply_token: str = ""
     preview_ticket_notes: bool = False
@@ -77,6 +80,12 @@ class SupportSettings(BaseSettings):
     @property
     def tickets_enabled(self) -> bool:
         return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
+
+    @property
+    def ticket_creation_enabled(self) -> bool:
+        return self.mode == "conversation-preview" and self.enabled and self.tickets_enabled and bool(
+            self.preview_ticket_create_part
+        )
 
     @property
     def ticket_replies_enabled(self) -> bool:
