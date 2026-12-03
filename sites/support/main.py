@@ -28,7 +28,7 @@ from .config import PreviewAccount, settings
 from .conversations import ConversationHistory
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
-from .tickets import PreviewTickets
+from .tickets import PreviewTickets, token_subject
 
 ROOT = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=ROOT / "templates")
@@ -275,9 +275,25 @@ def send_message(
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
             pending = any(key not in results and history.age(item) < 180 for key, item in inputs.items())
             require_chat_submission(submission, account_id, session_mode, latest, pending)
+            native_rev = account.role == "rev" and bool(cfg.preview_rev_aat)
+            author_token = None
+            private_to = None
+            if native_rev:
+                private_to = token_subject(cfg.conversation_token)
+                if not private_to or ":devu/" not in private_to:
+                    raise HTTPException(503, "会話履歴の閲覧者設定をご確認ください。")
+                with ticket_client(cfg.conversation_token) as api:
+                    author_token = PreviewTickets(cfg, api).rev_session(account)
             # DevRev enforces external-reference uniqueness within the conversation.
             try:
-                history.write(turn_id, "input", message)
+                if native_rev:
+                    saved = history.write(
+                        turn_id, "input", message, author_token=author_token, private_to=private_to,
+                    ).get("timeline_entry") or {}
+                    if saved.get("visibility") != "private" or not PreviewTickets.is_rev_author(saved, account):
+                        raise HTTPException(502, "メッセージは保存されましたが、DevRevの投稿者をご確認ください。")
+                else:
+                    history.write(turn_id, "input", message)
             except HTTPException as exc:
                 if exc.status_code != 409:
                     raise

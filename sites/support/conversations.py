@@ -165,7 +165,10 @@ class ConversationHistory:
             records.append({"message": item["body"], "state": state, "answer": text})
         return records
 
-    def write(self, turn_id: str, kind: str, message: str, *, failed: bool = False) -> None:
+    def write(
+        self, turn_id: str, kind: str, message: str, *, failed: bool = False,
+        author_token: str | None = None, private_to: str | None = None,
+    ) -> dict:
         payload = {
             "object": self.conversation_id,
             "type": "timeline_comment",
@@ -176,7 +179,11 @@ class ConversationHistory:
         }
         if kind == "result":
             payload["labels"] = [FAILURE_LABEL if failed else ANSWER_LABEL]
-        self.request("POST", "/timeline-entries.create", json=payload)
+        headers = None
+        if author_token:
+            headers = {"Authorization": f"Bearer {author_token}"}
+            payload["private_to"] = [private_to]
+        return self.request("POST", "/timeline-entries.create", json=payload, headers=headers)
 
     def finish(self, turn_id: str, message: str, *, failed: bool = False) -> None:
         inputs, results = self.history()
