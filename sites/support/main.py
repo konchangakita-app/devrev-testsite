@@ -1,6 +1,7 @@
 """Independent support UI with server-side identity and ticket access checks."""
 
 import secrets
+from hashlib import sha256
 from hmac import digest
 from pathlib import Path
 from typing import Annotated
@@ -180,37 +181,77 @@ def chat_enabled() -> None:
         raise HTTPException(404)
 
 
+def chat_submission(account_id: str, mode: str, latest: str = "") -> str:
+    return sha256(f"support-chat/{mode}/{account_id}/{latest}".encode()).hexdigest()[:32]
+
+
+def accepted_chat_retry(saved: str, submitted: str) -> dict:
+    if saved != submitted:
+        raise HTTPException(409, "別のメッセージが先に送信されました。")
+    return {"accepted": True}
+
+
 @app.get("/chat", dependencies=[Depends(chat_enabled)])
 def chat_history(account: SignedIn, db: Db):
     cfg = settings()
     if isinstance(account, PreviewAccount):
         with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
-            return history.turns()
-    mode = cfg.mode
-    refresh_pending(db, account.id, mode)
-    turns = db.scalars(
-        select(Turn).where(Turn.account_id == account.id, Turn.mode == mode)
-        .order_by(Turn.created_at.desc(), Turn.id.desc()).limit(100)
-    ).all()
-    return [
-        {"message": turn.message, "state": turn.state, "answer": turn.answer}
-        for turn in reversed(turns)
-    ]
+            inputs, results = history.history()
+            latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
+            records = history.turns(inputs, results)
+    else:
+        refresh_pending(db, account.id, cfg.mode)
+        turns = db.scalars(chat_turns(account.id, cfg.mode).limit(100)).all()
+        latest = turns[0].id if turns else ""
+        records = [
+            {"message": turn.message, "state": turn.state, "answer": turn.answer}
+            for turn in reversed(turns)
+        ]
+    return JSONResponse(records, headers={"X-Support-Chat-Submission": chat_submission(account.id, cfg.mode, latest)})
+
+
+def chat_turns(account_id: str, mode: str):
+    return select(Turn).where(Turn.account_id == account_id, Turn.mode == mode).order_by(
+        Turn.created_at.desc(), Turn.id.desc()
+    )
+
+
+def require_chat_submission(submission: str, account_id: str, mode: str, latest: str, pending: bool) -> None:
+    if pending:
+        raise HTTPException(409, "返答を待ってから送信してください。")
+    if submission != chat_submission(account_id, mode, latest):
+        raise HTTPException(409, "会話が更新されました。履歴を確認してもう一度送信してください。")
 
 
 @app.post("/chat", dependencies=[Depends(chat_enabled), Depends(enabled), Depends(csrf_guard)], status_code=202)
-def send_message(account: SignedIn, db: Db, message: Annotated[str, Form(max_length=4000)]):
+def send_message(
+    account: SignedIn, db: Db, message: Annotated[str, Form(max_length=4000)],
+    submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+):
     message = clean_message(message)
     cfg = settings()
     account_id = account.id
+    turn_id = submission
     if isinstance(account, PreviewAccount):
         if not cfg.webhook_id or not cfg.agent_id or not cfg.agent_token or not cfg.webhook_secret:
             raise HTTPException(503, "エージェントの接続準備中です。")
         with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
-            if any(turn["state"] == "pending" for turn in history.turns()):
-                raise HTTPException(409, "返答を待ってから送信してください。")
-            turn_id = uuid4().hex
-            history.write(turn_id, "input", message)
+            inputs, results = history.history()
+            if turn_id in inputs:
+                return accepted_chat_retry(inputs[turn_id]["body"], message)
+            latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
+            pending = any(key not in results and history.age(item) < 180 for key, item in inputs.items())
+            require_chat_submission(submission, account_id, cfg.mode, latest, pending)
+            # DevRev enforces external-reference uniqueness within the conversation.
+            try:
+                history.write(turn_id, "input", message)
+            except HTTPException as exc:
+                if exc.status_code != 409:
+                    raise
+                inputs, _ = history.history()
+                if turn_id not in inputs:
+                    raise
+                return accepted_chat_retry(inputs[turn_id]["body"], message)
             try:
                 execute(cfg, account_id=account_id, turn_id=turn_id, message=message)
             except (httpx.HTTPStatusError, ValueError):
@@ -220,14 +261,22 @@ def send_message(account: SignedIn, db: Db, message: Annotated[str, Form(max_len
                 pass
         return {"accepted": True}
     refresh_pending(db, account_id, cfg.mode)
-    turn = Turn(account_id=account_id, message=message, mode=cfg.mode, created_at=now_ms())
-    db.add(turn)
+    turns = chat_turns(account_id, cfg.mode)
+    existing = db.scalar(turns.where(Turn.id == turn_id))
+    if existing is not None:
+        return accepted_chat_retry(existing.message, message)
+    latest = db.scalar(turns.limit(1))
+    require_chat_submission(submission, account_id, cfg.mode, latest.id if latest else "", bool(
+        latest and latest.state == "pending"
+    ))
+    db.add(Turn(id=turn_id, account_id=account_id, message=message, mode=cfg.mode, created_at=now_ms()))
     try:
-        db.flush()
-        turn_id = turn.id
         db.commit()
     except IntegrityError:
         db.rollback()
+        existing = db.scalar(turns.where(Turn.id == turn_id))
+        if existing is not None:
+            return accepted_chat_retry(existing.message, message)
         raise HTTPException(409, "返答を待ってから送信してください。") from None
     if cfg.mode == "agent-preview":
         try:

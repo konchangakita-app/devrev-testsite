@@ -34,8 +34,10 @@ class ConversationHistory:
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as exc:
-            if method == "POST" and exc.response.status_code == 409:
-                raise HTTPException(409, "会話履歴に同じ項目があります。") from None
+            if method == "POST" and exc.response.status_code in {400, 409}:
+                reference = kwargs["json"]["external_ref"]
+                if any(entry.get("external_ref") == reference for entry in self.entries()):
+                    raise HTTPException(409, "会話履歴に同じ項目があります。") from None
             raise HTTPException(502, "DevRevの会話履歴にアクセスできませんでした。") from None
         except (httpx.RequestError, ValueError):
             raise HTTPException(502, "DevRevの会話履歴にアクセスできませんでした。") from None
@@ -67,10 +69,10 @@ class ConversationHistory:
     def age(item: dict) -> float:
         return (datetime.now(timezone.utc) - datetime.fromisoformat(item["created_date"])).total_seconds()
 
-    def turns(self) -> list[dict]:
-        inputs, results = self.history()
+    def turns(self, inputs: dict, results: dict) -> list[dict]:
         records = []
-        for turn_id, item in sorted(inputs.items(), key=lambda pair: pair[1]["created_date"])[-100:]:
+        for turn_id in sorted(inputs, key=lambda key: (inputs[key]["created_date"], key))[-100:]:
+            item = inputs[turn_id]
             answer = results.get(turn_id)
             if answer:
                 state = "answered" if ANSWER_LABEL in answer.get("labels", []) else "failed"

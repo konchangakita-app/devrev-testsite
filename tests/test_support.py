@@ -42,6 +42,12 @@ def login(client, username):
     return csrf(client.get("/support/"))
 
 
+def send_chat(client, csrf_token, message, submission=None):
+    if submission is None:
+        submission = client.get("/support/chat").headers["X-Support-Chat-Submission"]
+    return client.post("/support/chat", data={"csrf": csrf_token, "message": message, "submission": submission})
+
+
 class SupportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -108,13 +114,13 @@ class SupportTest(unittest.TestCase):
         token = login(self.client, "customer-a")
         with patch("sites.support.store.time") as store_clock:
             store_clock.time.return_value = 1000
-            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "予約の相談"}).status_code, 202)
+            self.assertEqual(send_chat(self.client, token, "予約の相談").status_code, 202)
             self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "pending")
-            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "重複送信"}).status_code, 409)
+            self.assertEqual(send_chat(self.client, token, "重複送信").status_code, 409)
         with patch("sites.support.store.time") as store_clock:
             store_clock.time.return_value = 1003
             self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "answered")
-            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "失敗テスト"}).status_code, 202)
+            self.assertEqual(send_chat(self.client, token, "失敗テスト").status_code, 202)
         with patch("sites.support.store.time") as store_clock:
             store_clock.time.return_value = 1006
             self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
@@ -135,7 +141,7 @@ class SupportTest(unittest.TestCase):
             settings.cache_clear()
             self.addCleanup(settings.cache_clear)
             token = login(self.client, "customer-a")
-            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "接続試験"}).status_code, 202)
+            self.assertEqual(send_chat(self.client, token, "接続試験").status_code, 202)
             request = outbound.call_args.kwargs
             self.assertEqual(request["headers"]["Authorization"], "Bearer test-token")
             self.assertEqual(request["json"]["event"]["input_message"]["message"], "接続試験")
@@ -171,7 +177,7 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(self.client.get("/support/chat").json()[-1]["answer"], "テスト応答")
             event["timestamp"] = "2000-01-01T00:00:00Z"
             self.assertEqual(deliver().status_code, 400)
-            self.assertEqual(self.client.post("/support/chat", data={"csrf": token, "message": "応答待ち"}).status_code, 202)
+            self.assertEqual(send_chat(self.client, token, "応答待ち").status_code, 202)
             self.assertEqual(outbound.call_args.kwargs["json"]["session_object"], request["json"]["session_object"])
             after_timeout = time.time() + 181
             with patch("sites.support.store.time") as store_clock:
@@ -286,9 +292,12 @@ class SupportTest(unittest.TestCase):
             with TestClient(preview_app, base_url="https://testserver") as preview:
                 self.assertEqual(preview.get("/support/chat").status_code, 401)
                 token = login(preview, "preview-rev")
-                self.assertEqual(preview.post("/support/chat", data={
-                    "csrf": token, "message": "京都のことを教えてください",
-                }).status_code, 202)
+                submission = preview.get("/support/chat").headers["X-Support-Chat-Submission"]
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください", submission).status_code, 202)
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください", submission).status_code, 202)
+                self.assertEqual(send_chat(preview, token, "別のメッセージ", submission).status_code, 409)
+                self.assertEqual(len(entries), 1)
+                outbound.assert_called_once()
                 self.assertEqual(preview.get("/support/chat").json()[0]["state"], "pending")
                 request = outbound.call_args.kwargs["json"]
                 event = {
@@ -309,6 +318,12 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual(preview.get("/support/chat").json(), [{
                     "message": "京都のことを教えてください", "answer": "京都についての返答", "state": "answered",
                 }])
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください", submission).status_code, 202)
+                self.assertEqual(len(entries), 2)
+                outbound.assert_called_once()
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください").status_code, 202)
+                self.assertEqual(len(entries), 3)
+                self.assertEqual(outbound.call_count, 2)
                 self.assertEqual(preview.post("/support/tickets/TKT-12/replies").status_code, 404)
 
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):

@@ -8,6 +8,8 @@ let pending = false;
 let submitting = false;
 let poll;
 let generation = 0;
+let nextSubmission;
+let retry;
 
 function entry(author, text, style) {
   const item = document.createElement("li");
@@ -32,6 +34,7 @@ async function refresh() {
     if (!response.ok) throw new Error();
     const turns = await response.json();
     if (current !== generation) return;
+    nextSubmission = response.headers.get("X-Support-Chat-Submission");
     const snapshot = JSON.stringify(turns);
     pending = turns.some(turn => turn.state === "pending");
     if (snapshot !== previous) {
@@ -57,7 +60,7 @@ async function refresh() {
     }
   } finally {
     if (current === generation) {
-      send.disabled = submitting || pending;
+      send.disabled = submitting || pending || !nextSubmission;
       clearTimeout(poll);
       poll = setTimeout(refresh, pending ? 1200 : 8000);
     }
@@ -66,7 +69,7 @@ async function refresh() {
 
 composer.addEventListener("submit", async event => {
   event.preventDefault();
-  if (submitting || pending) return;
+  if (submitting || pending || !nextSubmission) return;
   submitting = true;
   send.disabled = true;
   status.textContent = "送信しています…";
@@ -74,15 +77,22 @@ composer.addEventListener("submit", async event => {
   clearTimeout(poll);
   generation++;
   const submitted = message.value;
+  const submission = retry?.message === submitted ? retry.submission : nextSubmission;
+  const body = new FormData(composer);
+  body.set("submission", submission);
+  retry = {message: submitted, submission};
   try {
-    const response = await fetch(composer.action, {method: "POST", body: new FormData(composer)});
+    const response = await fetch(composer.action, {method: "POST", body});
     if (response.status === 401) {
       window.location.assign("/support/");
       return;
     }
     if (!response.ok) {
-      status.textContent = response.status === 409 ? "前の返答を待ってから送信してください。" : "送信できませんでした。";
+      if (response.status < 500) retry = undefined;
+      const error = await response.json().catch(() => ({}));
+      status.textContent = error.detail || "送信できませんでした。";
     } else {
+      retry = undefined;
       if (message.value === submitted) message.value = "";
       pending = true;
       status.textContent = "";
