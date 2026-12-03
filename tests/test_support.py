@@ -333,7 +333,7 @@ class SupportTest(unittest.TestCase):
 
         tenant = "dvrv-jp-1:devo/test"
         identity = f"don:identity:{tenant}:revu/1"
-        part = f"don:core:{tenant}:part/1"
+        part = f"don:core:{tenant}:product/2"
         owner = f"don:identity:{tenant}:devu/1"
         account = PreviewAccount(
             id="a" * 32, username="creator", role="rev", devrev_user_id=identity,

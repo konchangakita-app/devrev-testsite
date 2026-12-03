@@ -49,7 +49,7 @@ class SupportSettings(BaseSettings):
     ticket_token: str = ""
     ticket_fixtures: str = ""
     preview_ticket_create_part: str = Field(
-        default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:part/[A-Za-z0-9]+$",
+        default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:(?:product|capability|feature|enhancement|runnable|linkable|part)/[A-Za-z0-9]+$",
     )
     preview_ticket_create_owner: str = Field(
         default="", pattern=r"^$|^don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:devu/[A-Za-z0-9_-]+$",
