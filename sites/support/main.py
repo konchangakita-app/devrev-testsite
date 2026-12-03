@@ -286,7 +286,7 @@ def send_message(
                     raise
                 return accepted_chat_retry(inputs[turn_id]["body"], message)
             try:
-                execute(cfg, account_id=account_id, turn_id=turn_id, message=message, conversation_id=selected)
+                execute(cfg, account_id=account_id, turn_id=turn_id, message=message, conversation_id=selected if selected != account.conversation_id else None)
             except (httpx.HTTPStatusError, ValueError):
                 history.finish(turn_id, FAILURE, failed=True)
             except httpx.RequestError:
