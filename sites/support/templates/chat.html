@@ -29,7 +29,7 @@
       <button id="send" type="submit" disabled>送信</button>
     </div>
   </form>
-  {% else %}<p>保存済みの会話履歴です。</p>{% endif %}
+  {% else %}<p>保存済みの会話履歴です。</p><span id="send-status" role="status"></span>{% endif %}
   <noscript><p>会話画面を使うにはJavaScriptを有効にしてください。</p></noscript>
 </section>
 <script defer src="/support/static/chat.js"></script>
