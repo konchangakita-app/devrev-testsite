@@ -162,8 +162,13 @@ def home(request: Request, account: OptionalAccount, conversation: str | None = 
 def new_conversation(account: SignedIn, submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
     if not isinstance(account, PreviewAccount) or account.role != "rev" or settings().mode != "conversation-preview":
         raise HTTPException(403, "会話を作成する権限がありません。")
-    with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
-        conversation = history.create_session(account, submission)
+    cfg = settings()
+    author_token = None
+    if cfg.preview_rev_aat:
+        with ticket_client(cfg.conversation_token) as api:
+            author_token = PreviewTickets(cfg, api).rev_session(account)
+    with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+        conversation = history.create_session(account, submission, author_token=author_token)
     from urllib.parse import urlencode
     return RedirectResponse("/support/?" + urlencode({"conversation": conversation}), status_code=303)
 

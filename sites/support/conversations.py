@@ -90,7 +90,7 @@ class ConversationHistory:
                 raise HTTPException(503, "会話の作成結果を確認中です。時間をおいて履歴をご確認ください。")
         return None
 
-    def create_session(self, account, submission: str) -> str:
+    def create_session(self, account, submission: str, *, author_token: str | None = None) -> str:
         reference = "kon-support-session/" + submission
         existing = self.session_for_submission(account, reference)
         if existing is not None:
@@ -116,7 +116,7 @@ class ConversationHistory:
         try:
             response = self.api.post("/conversations.create", json={
                 "type": "support", "title": "サポートへのお問い合わせ",
-            })
+            }, headers={"Authorization": f"Bearer {author_token}"} if author_token else None)
             response.raise_for_status()
             conversation = response.json()["conversation"]["id"]
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
