@@ -51,6 +51,9 @@ class SupportSettings(BaseSettings):
     preview_ticket_create_part: str = Field(
         default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:part/[A-Za-z0-9]+$",
     )
+    preview_ticket_create_owner: str = Field(
+        default="", pattern=r"^$|^don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:devu/[A-Za-z0-9_-]+$",
+    )
     ticket_reply_fixture: str = ""
     ticket_reply_token: str = ""
     preview_ticket_notes: bool = False
@@ -84,7 +87,7 @@ class SupportSettings(BaseSettings):
     @property
     def ticket_creation_enabled(self) -> bool:
         return self.mode == "conversation-preview" and self.enabled and self.tickets_enabled and bool(
-            self.preview_ticket_create_part
+            self.preview_ticket_create_part and self.preview_ticket_create_owner
         )
 
     @property

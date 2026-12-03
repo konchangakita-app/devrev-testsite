@@ -326,6 +326,65 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual(outbound.call_count, 2)
                 self.assertEqual(preview.post("/support/tickets/TKT-12/replies").status_code, 404)
 
+    def test_preview_ticket_creation_scopes_requester_and_retries(self):
+        from sites.support.config import PreviewAccount, SupportSettings
+        from sites.support.tickets import PreviewTickets
+        from fastapi import HTTPException
+
+        tenant = "dvrv-jp-1:devo/test"
+        identity = f"don:identity:{tenant}:revu/1"
+        part = f"don:core:{tenant}:part/1"
+        owner = f"don:identity:{tenant}:devu/1"
+        account = PreviewAccount(
+            id="a" * 32, username="creator", role="rev", devrev_user_id=identity,
+            conversation_id=f"don:core:{tenant}:conversation/1",
+            password_hash="pbkdf2:sha256:dummy",
+        )
+        stored = []
+        def transport(request):
+            if request.url.path == "/works.create":
+                payload = json.loads(request.content)
+                self.assertEqual(payload["reported_by"], [identity])
+                self.assertEqual(payload["owned_by"], [owner])
+                self.assertEqual(payload["applies_to_part"], part)
+                stored.append({
+                    **payload, "reported_by": [{"id": identity}], "owned_by": [{"id": owner}],
+                    "applies_to_part": {"id": part}, "id": f"don:core:{tenant}:ticket/22",
+                    "display_id": "TKT-22", "visibility": {"label": "external"},
+                })
+                return httpx.Response(201, json={"work": stored[-1]})
+            if request.url.path == "/works.list":
+                return httpx.Response(200, json={"works": list(stored)})
+            self.assertEqual(request.url.path, "/works.get")
+            return httpx.Response(200, json={"work": stored[0]})
+
+        with patch.dict(os.environ, {"VERCEL_ENV": "preview"}):
+            cfg = SupportSettings(
+                mode="conversation-preview", preview_session_key="s" * 40, preview_accounts=[account],
+                conversation_token="read", ticket_token="read",
+                ticket_fixtures=f"TKT-12=don:core:{tenant}:ticket/12",
+                preview_ticket_create_part=part, preview_ticket_create_owner=owner,
+            )
+            with httpx.Client(base_url="https://api.devrev.ai", transport=httpx.MockTransport(transport)) as api:
+                service = PreviewTickets(cfg, api)
+                self.assertEqual(service.create_for(account, "件名", "本文", "b"*32), "TKT-22")
+                self.assertEqual(service.create_for(account, "件名", "本文", "b"*32), "TKT-22")
+                self.assertEqual(len(stored), 1)
+                with self.assertRaises(HTTPException) as collision:
+                    service.create_for(account, "変更", "本文", "b"*32)
+                self.assertEqual(collision.exception.status_code, 409)
+                self.assertEqual([ticket.id for ticket in service.list_for(account)], ["TKT-22"])
+                self.assertEqual(service.work_for("TKT-22", account)["reported_by"], [{"id": identity}])
+                other = account.model_copy(update={"devrev_user_id": f"don:identity:{tenant}:revu/2"})
+                self.assertEqual(service.list_for(other), [])
+                with self.assertRaises(HTTPException) as forbidden:
+                    service.work_for("TKT-22", other)
+                self.assertEqual(forbidden.exception.status_code, 404)
+                disabled = cfg.model_copy(update={"preview_ticket_create_part": ""})
+                with self.assertRaises(HTTPException) as denied:
+                    PreviewTickets(disabled, api).create_for(account, "件名", "本文", "c"*32)
+                self.assertEqual(denied.exception.status_code, 403)
+
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
         self.check_ticket_reply_permissions(local=False)
 

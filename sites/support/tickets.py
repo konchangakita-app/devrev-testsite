@@ -97,6 +97,7 @@ class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
         self.create_part = cfg.preview_ticket_create_part if cfg.ticket_creation_enabled else ""
+        self.create_owner = cfg.preview_ticket_create_owner if cfg.ticket_creation_enabled else ""
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
         self.notes_enabled = cfg.ticket_notes_enabled
         local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
@@ -160,7 +161,11 @@ class PreviewTickets:
         )
 
     def create_for(self, account: PreviewAccount, title: str, body: str, submission: str) -> str:
-        if not self.create_part or account.role != "rev" or self.create_part.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]:
+        if (
+            not self.create_part or account.role != "rev"
+            or self.create_part.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]
+            or self.create_owner.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]
+        ):
             raise HTTPException(403, "チケットを作成する権限がありません。")
         reference = f"support-created-preview/{account.devrev_user_id}/{submission}"
 
@@ -177,7 +182,7 @@ class PreviewTickets:
             try:
                 response = self.api.post("/works.create", json={
                     "type": "ticket", "title": title, "body": body, "applies_to_part": self.create_part,
-                    "reported_by": [account.devrev_user_id], "external_ref": reference,
+                    "reported_by": [account.devrev_user_id], "owned_by": [self.create_owner], "external_ref": reference,
                 })
                 response.raise_for_status()
                 work = response.json().get("work") or {}
@@ -189,7 +194,7 @@ class PreviewTickets:
             except (httpx.RequestError, ValueError):
                 raise HTTPException(502, "作成結果を取得できませんでした。チケット一覧をご確認ください。") from None
         display_id = work.get("display_id")
-        if not self.created_for(work, account) or not isinstance(display_id, str) or not re.fullmatch(r"TKT-[0-9]+", display_id) or not permitted(work, account):
+        if not self.created_for(work, account) or not isinstance(display_id, str) or not re.fullmatch(r"TKT-[0-9]+", display_id) or not permitted(work, account, None):
             raise HTTPException(502, "作成したチケットの依頼者と公開範囲を確認できませんでした。")
         return display_id
 
