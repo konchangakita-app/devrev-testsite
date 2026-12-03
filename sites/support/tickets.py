@@ -4,6 +4,7 @@ import base64
 import binascii
 import json
 import re
+from time import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
@@ -39,16 +40,33 @@ class PreviewComment:
     visibility: str
 
 
-def token_subject(token: str) -> str:
+def token_claims(token: str) -> dict:
     try:
         header, payload, signature = token.split(".")
         if not header or not signature:
-            return ""
+            return {}
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        subject = claims.get("sub") if isinstance(claims, dict) else None
-        return subject if isinstance(subject, str) else ""
+        return claims if isinstance(claims, dict) else {}
     except (ValueError, binascii.Error):
-        return ""
+        return {}
+
+
+def token_subject(token: str) -> str:
+    subject = token_claims(token).get("sub")
+    return subject if isinstance(subject, str) else ""
+
+
+def select_rev_aat(primary: str, successor: str, switch_before: int) -> str:
+    expiration = token_claims(primary).get("exp")
+    replacement_expiration = token_claims(successor).get("exp")
+    now = time()
+    if (
+        type(expiration) is int and expiration <= now + switch_before
+        and type(replacement_expiration) is int and replacement_expiration > max(now, expiration)
+        and token_subject(primary) and token_subject(primary) == token_subject(successor)
+    ):
+        return successor
+    return primary
 
 
 def matches_rev_subject(subject: str, user_id: str) -> bool:
@@ -102,7 +120,9 @@ class PreviewTickets:
         self.notes_enabled = cfg.ticket_notes_enabled
         local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
         preview_rev_aat = cfg.preview_rev_aat if cfg.mode == "conversation-preview" and cfg.enabled else ""
-        self.rev_aat = cfg.local_rev_aat if local_rev_replies else preview_rev_aat
+        self.rev_aat = cfg.local_rev_aat if local_rev_replies else select_rev_aat(
+            preview_rev_aat, cfg.preview_rev_next_aat, cfg.rev_aat_switch_before_seconds,
+        )
         self.rev_replies = local_rev_replies or bool(preview_rev_aat)
         self.fixtures = {}
         for pair in cfg.ticket_fixtures.split(","):

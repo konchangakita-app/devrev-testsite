@@ -61,6 +61,8 @@ class SupportSettings(BaseSettings):
     local_rev_replies: bool = False
     local_rev_aat: str = ""
     preview_rev_aat: str = ""
+    preview_rev_next_aat: str = ""
+    rev_aat_switch_before_seconds: int = Field(default=60, ge=1)
     agent_token: str = ""
     agent_id: str = ""
     webhook_id: str = ""
