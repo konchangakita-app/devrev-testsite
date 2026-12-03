@@ -1,5 +1,6 @@
 """Store support preview transcripts in their assigned DevRev Conversation."""
 
+import json
 import re
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -54,6 +55,45 @@ class ConversationHistory:
             if not cursor or cursor == params.get("cursor"):
                 return
             params["cursor"] = cursor
+
+    def sessions(self, account) -> list[str]:
+        sessions = [account.conversation_id, *account.conversation_ids]
+        for entry in self.entries():
+            if entry.get("external_ref", "").startswith("kon-support-session/"):
+                try:
+                    record = json.loads(entry["body"])
+                    if record["owner"] == account.devrev_user_id and record["conversation"].split(":")[2:4] == account.devrev_user_id.split(":")[2:4]:
+                        sessions.append(record["conversation"])
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+        return list(dict.fromkeys(sessions))
+
+    def create_session(self, account, submission: str) -> str:
+        reference = "kon-support-session/" + submission
+        for entry in self.entries():
+            if entry.get("external_ref") == reference:
+                record = json.loads(entry["body"])
+                if record["owner"] == account.devrev_user_id:
+                    return record["conversation"]
+                raise HTTPException(409, "会話を作成できませんでした。")
+        # Persist the association in the user's original private Conversation.
+        try:
+            response = self.api.post("/conversations.create", json={
+                "type": "support", "title": "サポートへのお問い合わせ",
+                "external_ref": reference + "/" + account.devrev_user_id,
+            })
+            response.raise_for_status()
+            conversation = response.json()["conversation"]["id"]
+        except (httpx.HTTPError, ValueError, KeyError):
+            raise HTTPException(502, "DevRevに会話を作成できませんでした。") from None
+        if not re.fullmatch(r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+", conversation) or conversation.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]:
+            raise HTTPException(502, "作成した会話を確認できませんでした。")
+        self.request("POST", "/timeline-entries.create", json={
+            "object": self.conversation_id, "type": "timeline_comment", "visibility": "private",
+            "body_type": "text", "external_ref": reference,
+            "body": json.dumps({"owner": account.devrev_user_id, "conversation": conversation}),
+        })
+        return conversation
 
     def history(self) -> tuple[dict, dict]:
         inputs = {}

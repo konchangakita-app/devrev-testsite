@@ -24,7 +24,7 @@ router = APIRouter()
 FAILURE = "エージェントの処理に失敗しました。時間をおいてもう一度お試しください。"
 
 
-def execute(cfg: SupportSettings, *, account_id: str, turn_id: str, message: str) -> None:
+def execute(cfg: SupportSettings, *, account_id: str, turn_id: str, message: str, conversation_id: str | None = None) -> None:
     if not (cfg.agent_token and cfg.agent_id and cfg.webhook_id and cfg.webhook_secret):
         raise ValueError("Incomplete agent configuration")
     prefix = "/internal" if cfg.agent_route == "internal" else ""
@@ -34,10 +34,10 @@ def execute(cfg: SupportSettings, *, account_id: str, turn_id: str, message: str
         json={
             "agent": cfg.agent_id,
             "event": {"input_message": {"message": message}},
-            "session_object": account_id,
+            "session_object": account_id if not conversation_id else digest(account_id.encode(), conversation_id.encode(), "sha256").hex()[:32],
             "target": "webhook_target",
             "webhook_target": {"webhook": cfg.webhook_id},
-            "client_metadata": {"turn_id": turn_id, "conversation_id": account_id},
+            "client_metadata": {"turn_id": turn_id, "conversation_id": account_id, **({"support_conversation": conversation_id} if conversation_id else {})},
         },
         timeout=5.0,
     )
@@ -99,7 +99,7 @@ def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
     if (
         not isinstance(turn_id, str) or not re.fullmatch(r"[a-f0-9]{32}", turn_id)
         or not isinstance(account_id, str) or len(account_id) != 32
-        or event.get("session_object") != account_id
+        or event.get("session_object") != (digest(account_id.encode(), metadata["support_conversation"].encode(), "sha256").hex()[:32] if isinstance(metadata.get("support_conversation"), str) else account_id)
     ):
         raise HTTPException(400, "Invalid conversation reference")
 
@@ -116,7 +116,11 @@ def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
         account = next((item for item in cfg.preview_accounts if item.id == account_id), None)
         if account is None:
             raise HTTPException(404)
-        with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+        selected = metadata.get("support_conversation") or account.conversation_id
+        with ConversationHistory(cfg.conversation_token, account.conversation_id) as registry:
+            if selected != account.conversation_id and selected not in registry.sessions(account):
+                raise HTTPException(404)
+        with ConversationHistory(cfg.conversation_token, selected) as history:
             history.finish(turn_id, answer, failed=failed)
     else:
         complete_turn(db, turn_id, account_id, cfg.mode, "failed" if failed else "answered", answer)

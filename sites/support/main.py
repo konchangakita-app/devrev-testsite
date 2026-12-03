@@ -149,12 +149,33 @@ def home(request: Request, account: OptionalAccount, conversation: str | None = 
     sessions = []
     selected = None
     if isinstance(account, PreviewAccount):
-        sessions = list(dict.fromkeys([account.conversation_id, *account.conversation_ids]))
+        with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
+            sessions = history.sessions(account)
         selected = conversation or account.conversation_id
         if selected not in sessions:
             raise HTTPException(404, "会話が見つかりません。")
     return render(request, "chat.html" if account else "login.html", account=account,
-                  conversations=sessions, selected_conversation=selected)
+                  conversations=sessions, selected_conversation=selected, new_conversation_submission=uuid4().hex)
+
+
+@app.post("/conversations", dependencies=[Depends(enabled), Depends(csrf_guard)])
+def new_conversation(account: SignedIn, submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
+    if not isinstance(account, PreviewAccount) or account.role != "rev" or settings().mode != "conversation-preview":
+        raise HTTPException(403, "会話を作成する権限がありません。")
+    with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
+        conversation = history.create_session(account, submission)
+    from urllib.parse import urlencode
+    return RedirectResponse("/support/?" + urlencode({"conversation": conversation}), status_code=303)
+
+
+def authorized_conversation(account, conversation):
+    selected = conversation or account.conversation_id
+    if selected == account.conversation_id:
+        return selected
+    with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
+        if selected not in history.sessions(account):
+            raise HTTPException(404, "会話が見つかりません。")
+    return selected
 
 
 @app.post("/login", dependencies=[Depends(enabled), Depends(csrf_guard)])
@@ -203,9 +224,7 @@ def accepted_chat_retry(saved: str, submitted: str) -> dict:
 def chat_history(account: SignedIn, db: Db, conversation: str | None = None):
     cfg = settings()
     if isinstance(account, PreviewAccount):
-        selected = conversation or account.conversation_id
-        if selected not in [account.conversation_id, *account.conversation_ids]:
-            raise HTTPException(404, "会話が見つかりません。")
+        selected = authorized_conversation(account, conversation)
         with ConversationHistory(cfg.conversation_token, selected) as history:
             inputs, results = history.history()
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
@@ -218,7 +237,7 @@ def chat_history(account: SignedIn, db: Db, conversation: str | None = None):
             {"message": turn.message, "state": turn.state, "answer": turn.answer}
             for turn in reversed(turns)
         ]
-    return JSONResponse(records, headers={"X-Support-Chat-Submission": chat_submission(account.id, cfg.mode, latest)})
+    return JSONResponse(records, headers={"X-Support-Chat-Submission": chat_submission(account.id, cfg.mode + (selected if isinstance(account, PreviewAccount) and selected != account.conversation_id else ""), latest)})
 
 
 def chat_turns(account_id: str, mode: str):
@@ -238,6 +257,7 @@ def require_chat_submission(submission: str, account_id: str, mode: str, latest:
 def send_message(
     account: SignedIn, db: Db, message: Annotated[str, Form(max_length=4000)],
     submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+    conversation: Annotated[str | None, Form()] = None,
 ):
     message = clean_message(message)
     cfg = settings()
@@ -246,13 +266,15 @@ def send_message(
     if isinstance(account, PreviewAccount):
         if not cfg.webhook_id or not cfg.agent_id or not cfg.agent_token or not cfg.webhook_secret:
             raise HTTPException(503, "エージェントの接続準備中です。")
-        with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+        selected = authorized_conversation(account, conversation)
+        session_mode = cfg.mode + (selected if selected != account.conversation_id else "")
+        with ConversationHistory(cfg.conversation_token, selected) as history:
             inputs, results = history.history()
             if turn_id in inputs:
                 return accepted_chat_retry(inputs[turn_id]["body"], message)
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
             pending = any(key not in results and history.age(item) < 180 for key, item in inputs.items())
-            require_chat_submission(submission, account_id, cfg.mode, latest, pending)
+            require_chat_submission(submission, account_id, session_mode, latest, pending)
             # DevRev enforces external-reference uniqueness within the conversation.
             try:
                 history.write(turn_id, "input", message)
@@ -264,7 +286,7 @@ def send_message(
                     raise
                 return accepted_chat_retry(inputs[turn_id]["body"], message)
             try:
-                execute(cfg, account_id=account_id, turn_id=turn_id, message=message)
+                execute(cfg, account_id=account_id, turn_id=turn_id, message=message, conversation_id=selected)
             except (httpx.HTTPStatusError, ValueError):
                 history.finish(turn_id, FAILURE, failed=True)
             except httpx.RequestError:

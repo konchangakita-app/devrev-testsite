@@ -15,13 +15,21 @@
   </select>
   <button type="submit">表示</button>
 </form>
+{% if account.role == 'rev' %}
+<form method="post" action="/support/conversations">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="submission" value="{{ new_conversation_submission }}">
+  <button type="submit">新しい会話</button>
+</form>
+{% endif %}
 {% endif %}
 <section class="panel chat-panel" aria-labelledby="history-heading">
   <h2 id="history-heading">会話履歴</h2>
   <ol data-conversation="{{ selected_conversation or '' }}" class="history" id="history" aria-live="polite"><li>履歴を読み込み中です。</li></ol>
-  {% if not selected_conversation or selected_conversation == account.conversation_id %}
+  {% if true %}
   <form class="composer" id="composer" method="post" action="/support/chat">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="conversation" value="{{ selected_conversation or '' }}">
     <label for="message">メッセージ</label>
     <textarea id="message" name="message" rows="3" maxlength="4000" placeholder="お問い合わせ内容を入力" required></textarea>
     <div class="composer-footer">
