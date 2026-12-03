@@ -271,6 +271,8 @@ def send_message(
         with ConversationHistory(cfg.conversation_token, selected) as history:
             inputs, results = history.history()
             if turn_id in inputs:
+                if account.role == "rev" and cfg.preview_rev_aat and not PreviewTickets.is_rev_author(inputs[turn_id], account):
+                    raise HTTPException(409, "この送信IDの投稿者を確認できませんでした。")
                 return accepted_chat_retry(inputs[turn_id]["body"], message)
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
             pending = any(key not in results and history.age(item) < 180 for key, item in inputs.items())
@@ -300,6 +302,8 @@ def send_message(
                 inputs, _ = history.history()
                 if turn_id not in inputs:
                     raise
+                if native_rev and not PreviewTickets.is_rev_author(inputs[turn_id], account):
+                    raise HTTPException(409, "この送信IDの投稿者を確認できませんでした。") from None
                 return accepted_chat_retry(inputs[turn_id]["body"], message)
             try:
                 execute(cfg, account_id=account_id, turn_id=turn_id, message=message, conversation_id=selected if selected != account.conversation_id else None)
