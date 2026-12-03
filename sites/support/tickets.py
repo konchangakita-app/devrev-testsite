@@ -232,10 +232,19 @@ class PreviewTickets:
         return work
 
     def can_reply(self, work: dict, account: TicketAccount) -> bool:
+        reference = work.get("external_ref") or ""
+        reporters = refs(work.get("reported_by"))
+        created_ticket = bool(
+            self.create_part and len(reporters) == 1
+            and (work.get("applies_to_part") or {}).get("id") == self.create_part
+            and any(re.fullmatch(
+                re.escape(f"support-created-preview/{reporter}/") + r"[a-f0-9]{32}", reference,
+            ) for reporter in reporters)
+        )
         if (
             not self.reply_fixture or work["id"] != self.reply_fixture
             or (work.get("visibility") or {}).get("label") != "external"
-            or not (work.get("external_ref") or "").startswith("support-reply-preview-")
+            or not (reference.startswith("support-reply-preview-") or created_ticket)
         ):
             return False
         if account.role == "rev":
