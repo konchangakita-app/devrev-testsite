@@ -314,7 +314,7 @@ class SupportTest(unittest.TestCase):
                     self.assertEqual(callback.status_code, 200)
                 self.assertEqual(len(entries), 2)
                 preview.post("/support/logout", data={"csrf": token})
-                login(preview, "preview-rev")
+                token = login(preview, "preview-rev")
                 self.assertEqual(preview.get("/support/chat").json(), [{
                     "message": "京都のことを教えてください", "answer": "京都についての返答", "state": "answered",
                 }])
