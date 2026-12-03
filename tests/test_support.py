@@ -431,7 +431,9 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
             "SUPPORT_TICKET_FIXTURES": f"TKT-12={ticket},TKT-13={other_ticket}",
-        }), patch("sites.support.main.ticket_client", side_effect=client_for):
+        }), patch("sites.support.main.ticket_client", side_effect=client_for), patch(
+            "sites.support.conversations.ConversationHistory.sessions", side_effect=lambda account: [account.conversation_id]
+        ):
             settings.cache_clear()
             self.addCleanup(settings.cache_clear)
             path = "/support/tickets/TKT-12"
