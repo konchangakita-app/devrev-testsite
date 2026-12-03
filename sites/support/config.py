@@ -17,6 +17,7 @@ class PreviewAccount(BaseModel):
     role: Literal["rev", "dev"]
     devrev_user_id: str
     conversation_id: str | None = Field(default=None, pattern=r"^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+$")
+    conversation_ids: list[str] = Field(default_factory=list)
     team: str | None = None
     rev_user_ref: str | None = Field(default=None, min_length=1, max_length=512)
 
@@ -28,6 +29,11 @@ class PreviewAccount(BaseModel):
             raise ValueError("Configured account must have a matching DevRev user ID")
         if self.conversation_id and self.conversation_id.split(":")[2:4] != self.devrev_user_id.split(":")[2:4]:
             raise ValueError("Configured account and Conversation must belong to the same DevRev tenant")
+        for conversation in self.conversation_ids:
+            if not re.fullmatch(r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+", conversation):
+                raise ValueError("Invalid Conversation ID")
+            if conversation.split(":")[2:4] != self.devrev_user_id.split(":")[2:4]:
+                raise ValueError("Conversation must belong to the account tenant")
         return self
 
 

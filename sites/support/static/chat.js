@@ -25,7 +25,9 @@ function entry(author, text, style) {
 async function refresh() {
   const current = ++generation;
   try {
-    const response = await fetch("/support/chat");
+    const query = new URLSearchParams();
+    if (history.dataset.conversation) query.set("conversation", history.dataset.conversation);
+    const response = await fetch("/support/chat?" + query);
     if (current !== generation) return;
     if (response.status === 401) {
       window.location.assign("/support/");
@@ -60,14 +62,14 @@ async function refresh() {
     }
   } finally {
     if (current === generation) {
-      send.disabled = submitting || pending || !nextSubmission;
+      if (send) send.disabled = submitting || pending || !nextSubmission;
       clearTimeout(poll);
       poll = setTimeout(refresh, pending ? 1200 : 8000);
     }
   }
 }
 
-composer.addEventListener("submit", async event => {
+composer?.addEventListener("submit", async event => {
   event.preventDefault();
   if (submitting || pending || !nextSubmission) return;
   submitting = true;

@@ -143,10 +143,18 @@ def csrf_guard(request: Request, csrf: Annotated[str, Form(max_length=128)]) -> 
 
 
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request, account: OptionalAccount):
+def home(request: Request, account: OptionalAccount, conversation: str | None = None):
     if account and settings().mode == "ticket-local":
         return RedirectResponse("/support/tickets", status_code=303)
-    return render(request, "chat.html" if account else "login.html", account=account)
+    sessions = []
+    selected = None
+    if isinstance(account, PreviewAccount):
+        sessions = list(dict.fromkeys([account.conversation_id, *account.conversation_ids]))
+        selected = conversation or account.conversation_id
+        if selected not in sessions:
+            raise HTTPException(404, "会話が見つかりません。")
+    return render(request, "chat.html" if account else "login.html", account=account,
+                  conversations=sessions, selected_conversation=selected)
 
 
 @app.post("/login", dependencies=[Depends(enabled), Depends(csrf_guard)])
@@ -192,10 +200,13 @@ def accepted_chat_retry(saved: str, submitted: str) -> dict:
 
 
 @app.get("/chat", dependencies=[Depends(chat_enabled)])
-def chat_history(account: SignedIn, db: Db):
+def chat_history(account: SignedIn, db: Db, conversation: str | None = None):
     cfg = settings()
     if isinstance(account, PreviewAccount):
-        with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+        selected = conversation or account.conversation_id
+        if selected not in [account.conversation_id, *account.conversation_ids]:
+            raise HTTPException(404, "会話が見つかりません。")
+        with ConversationHistory(cfg.conversation_token, selected) as history:
             inputs, results = history.history()
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
             records = history.turns(inputs, results)
