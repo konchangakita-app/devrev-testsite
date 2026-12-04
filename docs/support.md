@@ -69,6 +69,20 @@ python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --
 
 `conversation-preview` はプレビュー専用の環境変数から署名鍵を導出します。他のモードは既存の DB 管理の共通鍵から導出します。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
 
+## Rev認証用AATのローテーション
+
+対象はテスト組織 `kon-testtest-111` の `conversation-preview` 構成です。サーバーはAATを使ってRev本人の短命なセッショントークンを取得します。サポート画面のログインCookieとは別に管理するため、AATの切り替えに伴う再ログインは不要です。
+
+1. 旧AATが有効な間に、既存サービスアカウントの**完全なDON**を `client_id` に指定し、`auth-tokens.create` で通常AAT（`urn:devrev:params:oauth:token-type:aat`）を発行します。発行者は対象サービスアカウントの作成者、または同じDev組織の `Admins` メンバーです。確認したSTSでは、対象は同じ組織の実在する非既定サービスアカウントである必要があります。 [発行API](https://developer.devrev.ai/api-reference/auth-tokens/create) · [STSの認可と主体選択](https://github.com/devrev/sts/blob/1e575393db5f276928af773e2dec92abf177ee1f/internal/service/aat.go#L300-L355)
+2. サーバー側で新旧JWTの `sub` を完全一致で照合し、後継の `exp` が旧AATより後であることを確かめます。両方が有効な間に後継AATでテスト用Revのセッショントークンを取得し、本人のIDと照合します。 `client_id` や管理APIの `subject` も調査に使えますが、同一主体の判定にはJWTの `sub` を使います。トークン本体はサーバー側のシークレットに保管します。
+3. 旧AATを `SUPPORT_PREVIEW_REV_AAT`、後継AATを `SUPPORT_PREVIEW_REV_NEXT_AAT` に設定します。 `SUPPORT_REV_AAT_SWITCH_BEFORE_SECONDS` の既定値は60秒です。サーバーはRev認証の要求ごとに、旧AATが切り替え時刻に達し、後継AATが同じ `sub` で有効期限も長い場合に後継を選びます。トークンの発行と登録は運用担当が行います。 [実装](../sites/support/tickets.py#L59) · [設定](../sites/support/config.py#L63)
+4. 同じサイトログインで切り替え前と旧AAT失効後に新規CONVを作成します。失効後は旧AATでのRevトークン取得が拒否されることを確認します。その後、後継AATを使うアプリから投稿し、DevRevでCONVの作成者と質問の `created_by` がRev本人であること、エージェント返答が保存されて画面に表示されることを照合します。
+5. 検証後は使用中の後継AATを現行枠に移す運用とし、次回の後継AATを期限前に準備します。後継AATの事前確認に失敗した場合は、旧AATが有効なうちに設定を修正します。現行実装の切り替え判定はJWTの値を読むため、実際の交換成功も確認してください。
+
+テスト組織では、完全なDONを指定して発行した新旧AATの `sub` が一致しました。期限前の切り替えは `CONV-85` で検証しました。自然失効後の検証では、旧AATの交換が `401` になってから、同じログインのkon-111が `CONV-87` を作成し、本人名義で質問を投稿しました。DevRevへの返答保存とチャット履歴への表示も確認済みです。
+
+発行が拒否された場合は、発行者の作成者IDまたは `Admins` 所属、対象DONの組織と種別、既定アカウントかどうかを確認します。AIエージェントのサービスアカウントにはGateway側の発行制限もあります。過去の `aat:act-as` の403は当時のログがなく、拒否箇所は未特定です。 [Gatewayの判定](https://github.com/devrev/gateway/blob/4ac456fdeff0f72820ccccb2b73b6bf007f081d3/tokens.go#L375-L421)
+
 ## DevRev Conversation を使うプレビュー
 
 テスト組織でアカウントごとに専用の Support Conversation を作り、その ID を `SUPPORT_PREVIEW_ACCOUNTS` に割り当てます。履歴と権限はログイン済みアカウントの割り当てから解決し、ブラウザから Conversation ID は受け付けません。会話本文は DevRev に非公開コメントとして保存し、保存時の参照 ID で質問と返答を対応づけます。チケット返信は既定で無効です。Webhook の未登録時は画面を表示でき、チャット送信は登録後の構成で有効になります。
