@@ -27,6 +27,14 @@ DEMO_SITES = [
         "badge": "社内向け",
     },
     {
+        "id": "support",
+        "path": "/support/",
+        "title": "サポートサイト",
+        "description": "サポートとの会話やお問い合わせチケットを確認できます。",
+        "status": "coming_soon",
+        "badge": "顧客向け",
+    },
+    {
         "id": "it-sier",
         "path": None,
         "title": "IT SIer サービス",
