@@ -31,7 +31,17 @@ h2 { font-size: 1.08rem; }
 .page-heading .ticket-id { margin-block: .7rem .35rem; }
 .conversation-controls, .conversation-picker { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; }
 .conversation-controls { margin-bottom: 1rem; }
-.conversation-picker { align-items: center; }
+.conversation-picker { align-items: stretch; }
+.conversation-picker select {
+  width: 10rem;
+  max-width: 100%;
+  font: inherit;
+  padding: .55rem .75rem;
+  border: 1px solid #9eafc3;
+  border-radius: .4rem;
+  color: var(--ink);
+  background: #fff;
+}
 .panel { border: 1px solid var(--line); border-radius: .9rem; background: #fff; padding: clamp(1rem, 4vw, 1.7rem); }
 .panel + .panel { margin-top: 1rem; }
 .stack { display: grid; gap: 1rem; margin-top: 1.25rem; }

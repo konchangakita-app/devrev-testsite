@@ -151,7 +151,7 @@ def home(request: Request, account: OptionalAccount, conversation: str | None = 
     if isinstance(account, PreviewAccount):
         with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
             sessions = history.sessions(account)
-        selected = conversation or account.conversation_id
+        selected = conversation or sessions[0]
         if selected not in sessions:
             raise HTTPException(404, "会話が見つかりません。")
     return render(request, "chat.html" if account else "login.html", account=account,

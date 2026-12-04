@@ -73,13 +73,19 @@ class ConversationHistory:
         return None
 
     def sessions(self, account) -> list[str]:
-        sessions = [account.conversation_id, *account.conversation_ids]
+        registered = []
         for entry in self.entries():
             if (entry.get("external_ref") or "").startswith("kon-support-session/"):
                 conversation = self.session_conversation(entry, account)
                 if conversation is not None:
-                    sessions.append(conversation)
-        return list(dict.fromkeys(sessions))
+                    registered.append((entry.get("created_date") or "", conversation))
+        registered.sort(key=lambda session: session[0], reverse=True)
+        configured = [account.conversation_id, *account.conversation_ids]
+        sessions = list(dict.fromkeys([*(conversation for _, conversation in registered), *configured]))
+        # Numeric CONV identifiers also order older, manually configured sessions.
+        if all(conversation.rsplit("/", 1)[-1].isdecimal() for conversation in sessions):
+            sessions.sort(key=lambda conversation: int(conversation.rsplit("/", 1)[-1]), reverse=True)
+        return sessions
 
     def session_for_submission(self, account, reference: str) -> str | None:
         for entry in self.entries():
