@@ -29,6 +29,9 @@ h2 { font-size: 1.08rem; }
 .page-heading { margin-bottom: 1.4rem; }
 .page-heading p, .login-panel > p { color: var(--muted); margin-top: .6rem; }
 .page-heading .ticket-id { margin-block: .7rem .35rem; }
+.conversation-controls, .conversation-picker { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; }
+.conversation-controls { margin-bottom: 1rem; }
+.conversation-picker { align-items: center; }
 .panel { border: 1px solid var(--line); border-radius: .9rem; background: #fff; padding: clamp(1rem, 4vw, 1.7rem); }
 .panel + .panel { margin-top: 1rem; }
 .stack { display: grid; gap: 1rem; margin-top: 1.25rem; }

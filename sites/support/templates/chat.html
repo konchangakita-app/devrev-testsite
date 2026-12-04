@@ -6,22 +6,26 @@
   {% if demo %}<p>ローカルデモではメッセージにテスト用の返答が届きます。</p>{% endif %}
 </div>
 {% if conversations %}
-<form method="get" action="/support/">
-  <label for="conversation">会話セッション</label>
-  <select id="conversation" name="conversation">
-    {% for conversation in conversations %}
-    <option value="{{ conversation }}" {% if conversation == selected_conversation %}selected{% endif %}>CONV-{{ conversation.rsplit('/', 1)[-1] }}</option>
-    {% endfor %}
-  </select>
-  <button type="submit">表示</button>
-</form>
-{% if account.role == 'rev' %}
-<form method="post" action="/support/conversations">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="submission" value="{{ new_conversation_submission }}">
-  <button type="submit">新しいセッションを開始</button>
-</form>
-{% endif %}
+<div class="conversation-controls">
+  <form method="get" action="/support/">
+    <label for="conversation">会話セッション</label>
+    <div class="conversation-picker">
+      <select id="conversation" name="conversation">
+        {% for conversation in conversations %}
+        <option value="{{ conversation }}" {% if conversation == selected_conversation %}selected{% endif %}>CONV-{{ conversation.rsplit('/', 1)[-1] }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">表示</button>
+    </div>
+  </form>
+  {% if account.role == 'rev' %}
+  <form method="post" action="/support/conversations">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="submission" value="{{ new_conversation_submission }}">
+    <button type="submit">新しいセッションを開始</button>
+  </form>
+  {% endif %}
+</div>
 {% endif %}
 <section class="panel chat-panel" aria-labelledby="history-heading">
   <h2 id="history-heading">会話履歴</h2>
