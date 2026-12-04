@@ -64,7 +64,9 @@ async function refresh() {
     if (current === generation) {
       if (send) send.disabled = submitting || pending || !nextSubmission;
       clearTimeout(poll);
-      poll = setTimeout(refresh, pending ? 1200 : 8000);
+      if (!history.hasAttribute("data-read-only") || previous === undefined) {
+        poll = setTimeout(refresh, pending ? 1200 : 8000);
+      }
     }
   }
 }

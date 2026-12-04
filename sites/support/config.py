@@ -15,7 +15,7 @@ KON_JP_TENANT = ["dvrv-jp-1", "devo/6M2YuzjOnn"]
 class PreviewAccount(BaseModel):
     id: str = Field(pattern=r"^[a-f0-9]{32}$")
     username: str = Field(min_length=1, max_length=80)
-    password_hash: str = Field(pattern=r"^pbkdf2:sha256:")
+    password_hash: str | None = Field(default=None, pattern=r"^pbkdf2:sha256:")
     role: Literal["rev", "dev"]
     devrev_user_id: str
     conversation_id: str | None = Field(default=None, pattern=r"^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+$")
@@ -74,6 +74,8 @@ class SupportSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_accounts(self):
+        if self.mode != "conversation-production" and any(not a.password_hash for a in self.preview_accounts):
+            raise ValueError("Configured preview accounts require a password hash")
         for name in ("id", "username", "devrev_user_id", "conversation_id"):
             values = [value for account in self.preview_accounts if (value := getattr(account, name)) is not None]
             if len(set(values)) != len(values):
@@ -89,8 +91,22 @@ class SupportSettings(BaseSettings):
         return self.uses_devrev_conversations or self.mode == "ticket-local"
 
     @property
+    def production_read_only(self) -> bool:
+        return self.mode == "conversation-production"
+
+    @property
+    def restaurant_aat(self) -> str:
+        from helpsite.config import resolved_application_access_token
+
+        return resolved_application_access_token()
+
+    @property
+    def read_ticket_token(self) -> str:
+        return self.restaurant_aat if self.production_read_only else self.ticket_token
+
+    @property
     def tickets_enabled(self) -> bool:
-        return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
+        return self.mode == "demo" or bool(self.read_ticket_token and self.ticket_fixtures)
 
     @property
     def ticket_creation_enabled(self) -> bool:
@@ -113,23 +129,26 @@ class SupportSettings(BaseSettings):
 
     @property
     def enabled(self) -> bool:
+        if self.production_read_only:
+            return (
+                os.environ.get("VERCEL_ENV") == "production"
+                and bool(self.preview_accounts and self.restaurant_aat)
+                and all(
+                    account.role == "rev" and account.conversation_id
+                    and account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
+                    for account in self.preview_accounts
+                )
+            )
         if self.mode == "demo":
             return not os.environ.get("VERCEL") and is_sqlite_database()
         if self.mode == "agent-preview":
             return os.environ.get("VERCEL_ENV") != "production" and not is_sqlite_database()
-        if self.uses_devrev_conversations:
-            production = self.mode == "conversation-production"
+        if self.mode == "conversation-preview":
             return (
-                os.environ.get("VERCEL_ENV") == ("production" if production else "preview")
+                os.environ.get("VERCEL_ENV") == "preview"
                 and len(self.preview_session_key) >= 32
                 and bool(self.preview_accounts and self.conversation_token)
                 and all(account.conversation_id for account in self.preview_accounts)
-                and (not production or (
-                    bool(self.preview_rev_aat)
-                    and all(account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
-                            and (account.role != "rev" or account.rev_user_ref)
-                            for account in self.preview_accounts)
-                ))
             )
         if self.mode == "ticket-local":
             return (

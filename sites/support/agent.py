@@ -137,7 +137,7 @@ def webhook_db():
 @router.post("/webhooks/devrev")
 async def webhook(request: Request, db: Session | None = Depends(webhook_db)):
     cfg = settings()
-    if not cfg.enabled or not (cfg.mode == "agent-preview" or cfg.uses_devrev_conversations):
+    if not cfg.enabled or cfg.mode not in {"agent-preview", "conversation-preview"}:
         raise HTTPException(404)
     body = bytearray()
     async for chunk in request.stream():

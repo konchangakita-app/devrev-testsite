@@ -120,7 +120,7 @@ class PreviewTickets:
         self.notes_enabled = cfg.ticket_notes_enabled
         local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
         preview_rev_aat = cfg.preview_rev_aat if cfg.uses_devrev_conversations and cfg.enabled else ""
-        self.rev_aat = cfg.local_rev_aat if local_rev_replies else select_rev_aat(
+        self.rev_aat = cfg.restaurant_aat if cfg.production_read_only else cfg.local_rev_aat if local_rev_replies else select_rev_aat(
             preview_rev_aat, cfg.preview_rev_next_aat, cfg.rev_aat_switch_before_seconds,
         )
         self.rev_replies = local_rev_replies or bool(preview_rev_aat)

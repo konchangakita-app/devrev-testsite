@@ -62,7 +62,7 @@ class SupportSessionMiddleware:
             client = scope.get("client")
             if not client or client[0] not in {"127.0.0.1", "::1"}:
                 return await JSONResponse({"detail": "ローカル端末から開いてください。"}, 403)(scope, receive, send)
-        source = cfg.preview_session_key if cfg.uses_configured_accounts else resolved_secret_key()
+        source = cfg.preview_session_key if cfg.uses_configured_accounts and not cfg.production_read_only else resolved_secret_key()
         key = digest(source.encode(), b"support-session", "sha256").hex()
         middleware = SessionMiddleware(
             self.app,
@@ -102,13 +102,29 @@ def enabled() -> None:
         raise HTTPException(503, "サポートサイトは準備中です。")
 
 
+def restaurant_member(account: PreviewAccount):
+    from helpsite.database import SessionLocal
+    from helpsite.models import User
+
+    with SessionLocal() as db:
+        return db.execute(
+            select(User.email, User.password_hash).where(
+                User.username == account.username, User.devrev_revuser_id == account.devrev_user_id,
+            )
+        ).one_or_none()
+
+
 def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) -> SupportAccount | None:
     account_id = request.session.get("account_id")
     if not account_id:
         return None
     cfg = settings()
     if cfg.uses_configured_accounts:
-        return next((account for account in cfg.preview_accounts if account.id == account_id), None)
+        account = next((account for account in cfg.preview_accounts if account.id == account_id), None)
+        if account and cfg.production_read_only:
+            member = restaurant_member(account)
+            return account.model_copy(update={"rev_user_ref": member.email}) if member else None
+        return account
     return db.get(Account, account_id)
 
 
@@ -131,7 +147,7 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
     return templates.TemplateResponse(
         request,
         template,
-        {"csrf": request.session["csrf"], "demo": cfg.mode == "demo",
+        {"csrf": request.session["csrf"], "demo": cfg.mode == "demo", "read_only": cfg.production_read_only,
          "tickets_enabled": cfg.tickets_enabled, "ticket_local": cfg.mode == "ticket-local", **context},
         status_code=status_code,
     )
@@ -149,8 +165,11 @@ def home(request: Request, account: OptionalAccount, conversation: str | None = 
     sessions = []
     selected = None
     if isinstance(account, PreviewAccount):
-        with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
-            sessions = history.sessions(account)
+        if settings().production_read_only:
+            sessions = [account.conversation_id]
+        else:
+            with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
+                sessions = history.sessions(account)
         selected = conversation or sessions[0]
         if selected not in sessions:
             raise HTTPException(404, "会話が見つかりません。")
@@ -160,7 +179,7 @@ def home(request: Request, account: OptionalAccount, conversation: str | None = 
 
 @app.post("/conversations", dependencies=[Depends(enabled), Depends(csrf_guard)])
 def new_conversation(account: SignedIn, submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
-    if not isinstance(account, PreviewAccount) or account.role != "rev" or not settings().uses_devrev_conversations:
+    if not isinstance(account, PreviewAccount) or account.role != "rev" or settings().mode != "conversation-preview":
         raise HTTPException(403, "会話を作成する権限がありません。")
     cfg = settings()
     author_token = None
@@ -177,6 +196,8 @@ def authorized_conversation(account, conversation):
     selected = conversation or account.conversation_id
     if selected == account.conversation_id:
         return selected
+    if settings().production_read_only:
+        raise HTTPException(404, "会話が見つかりません。")
     with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
         if selected not in history.sessions(account):
             raise HTTPException(404, "会話が見つかりません。")
@@ -196,7 +217,11 @@ def login(
         account = next((item for item in cfg.preview_accounts if item.username == name), None)
     else:
         account = db.scalar(select(Account).where(Account.username == name))
-    valid = check_password_hash(account.password_hash if account else DUMMY_HASH, password)
+    password_hash = account.password_hash if account else None
+    if account and cfg.production_read_only:
+        member = restaurant_member(account)
+        password_hash = member.password_hash if member else None
+    valid = check_password_hash(password_hash or DUMMY_HASH, password)
     if account is None or not valid:
         return render(request, "login.html", account=None, status_code=401, error="ユーザー名またはパスワードをご確認ください。")
     request.session.clear()
@@ -230,7 +255,11 @@ def chat_history(account: SignedIn, db: Db, conversation: str | None = None):
     cfg = settings()
     if isinstance(account, PreviewAccount):
         selected = authorized_conversation(account, conversation)
-        with ConversationHistory(cfg.conversation_token, selected) as history:
+        token = cfg.conversation_token
+        if cfg.production_read_only:
+            with ticket_client(cfg.restaurant_aat) as api:
+                token = PreviewTickets(cfg, api).rev_session(account)
+        with ConversationHistory(token, selected) as history:
             inputs, results = history.history()
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
             records = history.turns(inputs, results)
@@ -264,8 +293,10 @@ def send_message(
     submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
     conversation: Annotated[str | None, Form()] = None,
 ):
-    message = clean_message(message)
     cfg = settings()
+    if cfg.production_read_only:
+        raise HTTPException(403, "この画面では会話履歴を閲覧できます。")
+    message = clean_message(message)
     account_id = account.id
     turn_id = submission
     if isinstance(account, PreviewAccount):
@@ -375,7 +406,7 @@ def tickets(request: Request, account: OptionalAccount, db: Db):
     if cfg.mode == "demo":
         items = db.scalars(allowed_tickets(account).order_by(Ticket.id)).all()
     else:
-        with ticket_client(cfg.ticket_token) as api:
+        with ticket_client(cfg.read_ticket_token) as api:
             items = PreviewTickets(cfg, api).list_for(account)
     return render(request, "tickets.html", account=account, tickets=items,
                   create_enabled=cfg.ticket_creation_enabled and isinstance(account, PreviewAccount) and account.role == "rev")
@@ -433,7 +464,7 @@ def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id:
         ticket = ticket_for(ticket_id, account, db)
         replies = visible_replies(db, ticket, account)
     else:
-        with ticket_client(cfg.ticket_token) as api:
+        with ticket_client(cfg.read_ticket_token) as api:
             ticket, replies = PreviewTickets(cfg, api).detail_for(ticket_id, account)
     return render(
         request, "ticket.html", account=account, ticket=ticket,
