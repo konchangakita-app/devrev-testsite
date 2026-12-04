@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ ticket.title }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <a href="/support/tickets">← チケット一覧</a>
+  <p class="ticket-id">{{ ticket.id }} · {{ ticket.status }}</p>
+  <h1>{{ ticket.title }}</h1>
+</div>
+<section class="panel">
+  <h2>お問い合わせ内容</h2>
+  <p class="message-body">{{ ticket.description }}</p>
+  {% if account.role == 'dev' %}
+  <dl class="assignment">
+    <div><dt>担当</dt><dd>{{ ticket.assignee }}</dd></div>
+    <div><dt>チーム</dt><dd>{{ ticket.team }}</dd></div>
+  </dl>
+  {% endif %}
+</section>
+<section class="panel replies">
+  <h2>返信</h2>
+  <ol class="history">
+    {% for reply in replies %}
+    <li>
+      <strong>{{ reply.author }}{% if reply.visibility == 'internal' %} · 社内メモ{% endif %}</strong>
+      <p class="message-body">{{ reply.body }}</p>
+    </li>
+    {% else %}
+    <li>返信はまだありません。</li>
+    {% endfor %}
+  </ol>
+  {% if reply_enabled %}
+  <form class="composer" action="/support/tickets/{{ ticket.id }}/replies" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="submission" value="{{ submission }}">
+    <label for="reply">顧客から閲覧できる返信</label>
+    <textarea id="reply" name="message" rows="3" maxlength="4000" required></textarea>
+    <div class="composer-footer"><button type="submit">返信する</button></div>
+  </form>
+  {% endif %}
+</section>
+{% if note_enabled %}
+<section class="panel">
+  <h2>社内メモ</h2>
+  <form class="composer" action="/support/tickets/{{ ticket.id }}/notes" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="submission" value="{{ submission }}">
+    <label for="note">Devユーザーのみ閲覧できるメモ</label>
+    <textarea id="note" name="message" rows="3" maxlength="4000" required></textarea>
+    <div class="composer-footer"><button type="submit">社内メモを追加する</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

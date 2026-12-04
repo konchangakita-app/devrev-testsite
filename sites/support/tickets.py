@@ -1,0 +1,393 @@
+"""DevRev ticket access restricted to explicitly selected preview fixtures."""
+
+import base64
+import binascii
+import json
+import re
+from time import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Literal
+
+import httpx
+from fastapi import HTTPException
+
+from .config import PreviewAccount, SupportSettings
+from .store import Account
+
+TicketAccount = Account | PreviewAccount
+REV_REPLY_REFERENCE = "kon-support-reply/rev/"
+REV_REPLY_PREFIX = "【依頼者（Rev）からの返信・サポートサイト経由】\n"
+REV_REPLY_LABEL = "kon-support-source-rev"
+
+
+
+@dataclass(frozen=True)
+class PreviewTicket:
+    id: str
+    title: str
+    description: str
+    status: str
+    assignee: str
+    team: str
+    reply_allowed: bool = False
+
+
+@dataclass(frozen=True)
+class PreviewComment:
+    author: str
+    body: str
+    visibility: str
+
+
+def token_claims(token: str) -> dict:
+    try:
+        header, payload, signature = token.split(".")
+        if not header or not signature:
+            return {}
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return claims if isinstance(claims, dict) else {}
+    except (ValueError, binascii.Error):
+        return {}
+
+
+def token_subject(token: str) -> str:
+    subject = token_claims(token).get("sub")
+    return subject if isinstance(subject, str) else ""
+
+
+def select_rev_aat(primary: str, successor: str, switch_before: int) -> str:
+    expiration = token_claims(primary).get("exp")
+    replacement_expiration = token_claims(successor).get("exp")
+    now = time()
+    if (
+        type(expiration) is int and expiration <= now + switch_before
+        and type(replacement_expiration) is int and replacement_expiration > max(now, expiration)
+        and token_subject(primary) and token_subject(primary) == token_subject(successor)
+    ):
+        return successor
+    return primary
+
+
+def matches_rev_subject(subject: str, user_id: str) -> bool:
+    if subject == user_id:
+        return True
+    parts = subject.split(":")
+    expected = user_id.split(":")
+    return (
+        len(parts) == 6 and len(expected) == 5 and parts[:4] == expected[:4]
+        and bool(re.fullmatch(r"revo/[A-Za-z0-9_-]+", parts[4])) and parts[5] == expected[4]
+    )
+
+
+def refs(values: list[dict] | None) -> set[str]:
+    return {value["id"] for value in values or [] if value.get("id")}
+
+
+def permitted(work: dict, account: TicketAccount, team: str | None) -> bool:
+    visibility = (work.get("visibility") or {}).get("label")
+    if account.role == "rev":
+        return visibility == "external" and account.devrev_user_id in refs(work.get("reported_by"))
+    return visibility in {"external", "internal"} and (
+        account.devrev_user_id in refs(work.get("owned_by"))
+        or bool(team and (work.get("group") or {}).get("id") == team)
+    )
+
+
+def project(work: dict, account: TicketAccount, *, reply_allowed: bool = False) -> PreviewTicket:
+    is_staff = account.role == "dev"
+    owners = work.get("owned_by") or []
+    group = work.get("group") or {}
+    return PreviewTicket(
+        id=work["display_id"],
+        title=work.get("title") or "無題",
+        description=work.get("body") or "",
+        status=work.get("state_display_name") or "—",
+        assignee=", ".join(owner.get("display_name") or owner.get("display_id") or "—" for owner in owners)
+        if is_staff else "",
+        team=(group.get("name") or group.get("display_name") or group.get("display_id") or "—")
+        if is_staff else "",
+        reply_allowed=reply_allowed,
+    )
+
+
+class PreviewTickets:
+    def __init__(self, cfg: SupportSettings, api: httpx.Client):
+        self.api = api
+        self.create_part = cfg.preview_ticket_create_part if cfg.ticket_creation_enabled else ""
+        self.create_owner = cfg.preview_ticket_create_owner if cfg.ticket_creation_enabled else ""
+        self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
+        self.notes_enabled = cfg.ticket_notes_enabled
+        local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
+        preview_rev_aat = cfg.preview_rev_aat if cfg.mode == "conversation-preview" and cfg.enabled else ""
+        self.rev_aat = cfg.local_rev_aat if local_rev_replies else select_rev_aat(
+            preview_rev_aat, cfg.preview_rev_next_aat, cfg.rev_aat_switch_before_seconds,
+        )
+        self.rev_replies = local_rev_replies or bool(preview_rev_aat)
+        self.fixtures = {}
+        for pair in cfg.ticket_fixtures.split(","):
+            display_id, _, object_id = pair.strip().partition("=")
+            if not re.fullmatch(r"TKT-[0-9]+", display_id) or not re.fullmatch(
+                r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:ticket/[A-Za-z0-9]+", object_id
+            ):
+                raise HTTPException(503, "プレビュー用チケットの設定をご確認ください。")
+            self.fixtures[display_id] = object_id
+
+    def get(self, method: str, **params) -> dict:
+        try:
+            response = self.api.get(f"/{method}", params=params)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as exc:
+            if method == "works.get" and exc.response.status_code in {403, 404}:
+                raise HTTPException(404, "チケットが見つかりません。") from None
+            raise HTTPException(502, "チケットの取得に失敗しました。") from None
+        except (httpx.RequestError, ValueError):
+            raise HTTPException(502, "チケットの取得に失敗しました。") from None
+
+    def pages(self, method: str, field: str, **params) -> Iterator[dict]:
+        cursor = None
+        for _ in range(5):
+            data = self.get(method, limit=100, **params, **({"cursor": cursor} if cursor else {}))
+            items = data.get(field)
+            if not isinstance(items, list):
+                raise HTTPException(502, "チケットの取得に失敗しました。")
+            yield from items
+            next_cursor = data.get("next_cursor")
+            if not next_cursor or next_cursor == cursor:
+                return
+            cursor = next_cursor
+
+    def team_for(self, account: TicketAccount) -> str | None:
+        if account.role != "dev" or not account.team:
+            return None
+        if any(
+            (item.get("member") or {}).get("id") == account.devrev_user_id
+            for item in self.pages("groups.members.list", "members", group=account.team)
+        ):
+            return account.team
+        return None
+
+    def created_for(self, work: dict, account: TicketAccount) -> bool:
+        if not self.create_part or account.role != "rev":
+            return False
+        reference = work.get("external_ref") or ""
+        prefix = f"support-created-preview/{account.devrev_user_id}/"
+        return (
+            reference.startswith(prefix) and bool(re.fullmatch(r"[a-f0-9]{32}", reference[len(prefix):]))
+            and (work.get("applies_to_part") or {}).get("id") == self.create_part
+            and work.get("type") == "ticket"
+            and refs(work.get("reported_by")) == {account.devrev_user_id}
+        )
+
+    def create_for(self, account: PreviewAccount, title: str, body: str, submission: str) -> str:
+        if (
+            not self.create_part or account.role != "rev"
+            or self.create_part.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]
+            or self.create_owner.split(":")[2:4] != account.devrev_user_id.split(":")[2:4]
+        ):
+            raise HTTPException(403, "チケットを作成する権限がありません。")
+        reference = f"support-created-preview/{account.devrev_user_id}/{submission}"
+
+        def saved_ticket():
+            for work in self.pages("works.list", "works", type="ticket", reported_by=account.devrev_user_id):
+                if work.get("external_ref") == reference:
+                    if not self.created_for(work, account) or work.get("title") != title or work.get("body") != body:
+                        raise HTTPException(409, "同じ送信IDで別のチケットが保存されています。")
+                    return work
+            return None
+
+        work = saved_ticket()
+        if work is None:
+            try:
+                response = self.api.post("/works.create", json={
+                    "type": "ticket", "title": title, "body": body, "applies_to_part": self.create_part,
+                    "reported_by": [account.devrev_user_id], "owned_by": [self.create_owner], "external_ref": reference,
+                })
+                response.raise_for_status()
+                work = response.json().get("work") or {}
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in {400, 409}:
+                    work = saved_ticket()
+                if work is None:
+                    raise HTTPException(502, "DevRevにチケットを作成できませんでした。") from None
+            except (httpx.RequestError, ValueError):
+                raise HTTPException(502, "作成結果を取得できませんでした。チケット一覧をご確認ください。") from None
+        display_id = work.get("display_id")
+        if not self.created_for(work, account) or not isinstance(display_id, str) or not re.fullmatch(r"TKT-[0-9]+", display_id) or not permitted(work, account, None):
+            raise HTTPException(502, "作成したチケットの依頼者と公開範囲を確認できませんでした。")
+        return display_id
+
+    def list_for(self, account: TicketAccount) -> list[PreviewTicket]:
+        team = self.team_for(account)
+        filters = [{"reported_by": account.devrev_user_id}] if account.role == "rev" else [
+            {"owned_by": account.devrev_user_id}
+        ]
+        if team:
+            filters.append({"ticket.group": team})
+        result = {}
+        for query in filters:
+            for work in self.pages("works.list", "works", type="ticket", **query):
+                display_id = work.get("display_id")
+                if (
+                    ((display_id in self.fixtures and work.get("id") == self.fixtures[display_id])
+                     or self.created_for(work, account))
+                    and work.get("type") == "ticket" and permitted(work, account, team)
+                ):
+                    result[display_id] = project(work, account)
+        return list(result.values())
+
+    def work_for(self, display_id: str, account: TicketAccount) -> dict:
+        object_id = self.fixtures.get(display_id)
+        if not object_id and not (self.create_part and account.role == "rev" and re.fullmatch(r"TKT-[0-9]+", display_id)):
+            raise HTTPException(404, "チケットが見つかりません。")
+        work = self.get("works.get", id=object_id or display_id).get("work") or {}
+        selected = work.get("id") == object_id if object_id else self.created_for(work, account)
+        if (
+            not selected or work.get("display_id") != display_id
+            or work.get("type") != "ticket" or not permitted(work, account, self.team_for(account))
+        ):
+            raise HTTPException(404, "チケットが見つかりません。")
+
+        return work
+
+    def can_reply(self, work: dict, account: TicketAccount) -> bool:
+        reference = work.get("external_ref") or ""
+        reporters = refs(work.get("reported_by"))
+        created_ticket = bool(
+            self.create_part and len(reporters) == 1
+            and (work.get("applies_to_part") or {}).get("id") == self.create_part
+            and any(re.fullmatch(
+                re.escape(f"support-created-preview/{reporter}/") + r"[a-f0-9]{32}", reference,
+            ) for reporter in reporters)
+        )
+        if (
+            not self.reply_fixture or work["id"] != self.reply_fixture
+            or (work.get("visibility") or {}).get("label") != "external"
+            or not (reference.startswith("support-reply-preview-") or created_ticket)
+        ):
+            return False
+        if account.role == "rev":
+            return (
+                self.rev_replies and account.devrev_user_id in refs(work.get("reported_by"))
+                and (not self.rev_aat or (isinstance(account, PreviewAccount) and bool(account.rev_user_ref)))
+            )
+        return account.devrev_user_id in refs(work.get("owned_by"))
+
+    @staticmethod
+    def comment(entry: dict, reporters: set[str]) -> PreviewComment:
+        body = entry["body"]
+        author = entry.get("created_by") or {}
+        if entry["visibility"] == "external" and author.get("type") == "rev_user":
+            label = "依頼者（Rev）" if author.get("id") in reporters else "Revユーザー"
+            return PreviewComment(author=label, body=body, visibility="external")
+        if (
+            entry["visibility"] == "external"
+            and (entry.get("external_ref") or "").startswith(REV_REPLY_REFERENCE)
+            and REV_REPLY_LABEL in (entry.get("labels") or [])
+            and body.startswith(REV_REPLY_PREFIX)
+        ):
+            return PreviewComment(author="依頼者（Rev）", body=body.removeprefix(REV_REPLY_PREFIX), visibility="external")
+        return PreviewComment(author="サポート", body=body, visibility=entry["visibility"])
+
+    def detail_for(self, display_id: str, account: TicketAccount) -> tuple[PreviewTicket, list[PreviewComment]]:
+        work = self.work_for(display_id, account)
+        visibility = ["external", "internal"] if account.role == "dev" else ["external"]
+        reporters = refs(work.get("reported_by"))
+        replies = [
+            self.comment(entry, reporters)
+            for entry in self.pages("timeline-entries.list", "timeline_entries",
+                                    object=work["id"], visibility=visibility)
+            if entry.get("type") == "timeline_comment"
+            and entry.get("visibility") in visibility and isinstance(entry.get("body"), str)
+        ]
+        return project(work, account, reply_allowed=self.can_reply(work, account)), replies
+
+    def rev_session(self, account: PreviewAccount) -> str:
+        expected = account.devrev_user_id.split(":")
+        aat_subject = token_subject(self.rev_aat).split(":")
+        if (
+            len(aat_subject) != 5 or aat_subject[:4] != expected[:4]
+            or not aat_subject[4].startswith("svcacc/") or not account.rev_user_ref
+        ):
+            raise HTTPException(503, "Rev認証の設定をご確認ください。")
+
+        try:
+            response = self.api.post(
+                "/auth-tokens.create",
+                headers={"Authorization": f"Bearer {self.rev_aat}"},
+                json={"rev_info": {"user_ref": account.rev_user_ref}},
+            )
+            response.raise_for_status()
+            token = response.json().get("access_token")
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(502, "DevRevのRev認証に失敗しました。") from None
+        if not isinstance(token, str) or not matches_rev_subject(token_subject(token), account.devrev_user_id):
+            raise HTTPException(502, "DevRevで返信者本人を確認できませんでした。")
+        return token
+
+    def reply_to(
+        self, display_id: str, account: PreviewAccount, writer: httpx.Client, message: str, submission: str,
+        *, visibility: Literal["external", "internal"] = "external",
+    ) -> None:
+        internal = visibility == "internal"
+        if internal and not self.notes_enabled:
+            raise HTTPException(404, "チケットが見つかりません。")
+        if internal and account.role != "dev":
+            raise HTTPException(403, "社内メモを追加する権限がありません。")
+        if not self.reply_fixture or self.fixtures.get(display_id) != self.reply_fixture:
+            raise HTTPException(404, "チケットが見つかりません。")
+        work = self.work_for(display_id, account)
+        if not self.can_reply(work, account):
+            raise HTTPException(403, "このチケットには返信できません。")
+
+        prefix = REV_REPLY_REFERENCE if account.role == "rev" else "kon-support-reply/"
+        if internal:
+            prefix = "kon-support-note/"
+        reference = f"{prefix}{account.id}/{submission}"
+        rev_native = account.role == "rev" and bool(self.rev_aat)
+        rev_proxy = account.role == "rev" and not rev_native
+        body = REV_REPLY_PREFIX + message if rev_proxy else message
+        payload = {
+            "object": work["id"], "type": "timeline_comment", "body": body,
+            "body_type": "text", "visibility": visibility, "external_ref": reference,
+        }
+        if rev_proxy:
+            payload["labels"] = [REV_REPLY_LABEL]
+        headers = {"Authorization": f"Bearer {self.rev_session(account)}"} if rev_native else None
+        try:
+            response = writer.post("/timeline-entries.create", json=payload, headers=headers)
+            response.raise_for_status()
+            if internal or rev_native:
+                entry = response.json().get("timeline_entry") or {}
+                if internal and entry.get("visibility") != "internal":
+                    raise HTTPException(502, "DevRevで社内メモの公開範囲を確認できませんでした。")
+                if rev_native and not self.is_rev_author(entry, account):
+                    raise HTTPException(502, "返信は保存されましたが、DevRevの投稿者をご確認ください。")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in {400, 409}:
+                for entry in self.pages("timeline-entries.list", "timeline_entries",
+                                        object=work["id"], visibility=visibility):
+                    if entry.get("external_ref") == reference:
+                        if (
+                            entry.get("object") == work["id"] and entry.get("visibility") == visibility
+                            and entry.get("type") == "timeline_comment" and entry.get("body") == body
+                            and (not rev_native or self.is_rev_author(entry, account))
+                        ):
+                            return
+                        raise HTTPException(409, "同じ送信IDで別の返信が保存されています。") from None
+            raise HTTPException(502, "DevRevに返信を保存できませんでした。") from None
+        except httpx.RequestError:
+            raise HTTPException(502, "返信の結果を取得できませんでした。履歴をご確認ください。") from None
+        except ValueError:
+            raise HTTPException(502, "保存結果を確認できませんでした。履歴をご確認ください。") from None
+
+
+    @staticmethod
+    def is_rev_author(entry: dict, account: PreviewAccount) -> bool:
+        author = entry.get("created_by") or {}
+        user_id = author.get("id")
+        return (
+            author.get("type") == "rev_user" and isinstance(user_id, str)
+            and matches_rev_subject(user_id, account.devrev_user_id)
+        )

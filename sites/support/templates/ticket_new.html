@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}チケットを作成{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>チケットを作成</h1></div>
+<section class="panel">
+  <form method="post" action="/support/tickets/new">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="submission" value="{{ submission }}">
+    <label for="title">件名</label>
+    <input id="title" name="title" maxlength="160" required>
+    <label for="body">お問い合わせ内容</label>
+    <textarea id="body" name="body" rows="6" maxlength="4000" required></textarea>
+    <button type="submit">作成する</button>
+  </form>
+</section>
+{% endblock %}

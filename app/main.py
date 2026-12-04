@@ -25,6 +25,7 @@ if str(EMPLOYEE_ROOT) not in sys.path:
 from helpsite.main import app as restaurant_app  # noqa: E402
 from employee_site.main import app as employee_app  # noqa: E402
 from portal.routes import router as portal_router  # noqa: E402
+from sites.support.main import app as support_app  # noqa: E402
 
 app = FastAPI(title="KON Group Demo Sites", docs_url=None, redoc_url=None)
 app.add_middleware(DemoGateMiddleware)
@@ -40,6 +41,7 @@ app.mount("/portal-static", StaticFiles(directory=PORTAL_DIR / "static"), name="
 app.include_router(portal_router)
 app.mount("/restaurant", restaurant_app)
 app.mount("/employee", employee_app)
+app.mount("/support", support_app)
 
 
 @app.get("/health")

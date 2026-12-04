@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}ログイン{% endblock %}
+{% block layout %}login-layout{% endblock %}
+{% block content %}
+<section class="panel login-panel">
+  <h1>サポートにログイン</h1>
+  {% if ticket_local %}<p>DevRevテスト組織のチケットを閲覧できます。</p>{% endif %}
+  {% if demo %}<p>ローカルデモ用のアカウントでログインしてください。</p>{% endif %}
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <form class="stack" method="post" action="/support/login">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>ユーザー名<input name="username" autocomplete="username" maxlength="80" required></label>
+    <label>パスワード<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <button type="submit">ログイン</button>
+  </form>
+</section>
+{% endblock %}

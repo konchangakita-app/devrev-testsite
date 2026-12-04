@@ -1,0 +1,126 @@
+# 独自サポートサイト
+
+既存の FastAPI に `/support/` をマウントしています。ローカルデモでは、ログイン直後の画面で会話を開始し、「チケット」から一覧、詳細と返信に進めます。
+
+## ローカル起動
+
+リポジトリのルートで実行します。既存サイトが使う接続先を上書きし、一時ディレクトリの SQLite を使います。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+export SUPPORT_DEMO_DIR="$(mktemp -d)"
+export DATABASE_URL="sqlite:///${SUPPORT_DEMO_DIR}/support.db"
+export DEMO_GATE_ENABLED=false SUPPORT_MODE=demo
+python -m sites.support.setup demo
+uvicorn app.main:app --host 127.0.0.1 --port 5020
+```
+
+[サポートページ](http://127.0.0.1:5020/support/) のデモ用パスワードは各ユーザー共通の `support-demo-2026` です。普通に送信すると処理中からテスト応答に切り替わり、`失敗テスト` と送ると失敗表示になります。
+
+| ユーザー名 | 役割 | 閲覧できるデモチケット |
+|---|---|---|
+| `customer-a` | Rev | DEMO-101 |
+| `customer-b` | Rev | DEMO-102、DEMO-104 |
+| `staff-a` | Dev | DEMO-101、DEMO-103、DEMO-104 |
+| `staff-b` | Dev | DEMO-102、DEMO-103、DEMO-104 |
+
+```bash
+python -m unittest discover -s tests -p 'test_support.py' -v
+```
+
+テストは独自の一時 DB を使用し、DevRev への HTTP はテスト用に差し替えます。
+
+## DevRev テスト組織のチケットをローカルで検証
+
+`SUPPORT_MODE=ticket-local` と、下表の `SUPPORT_PREVIEW_ACCOUNTS`、`SUPPORT_PREVIEW_SESSION_KEY`、`SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` を環境変数に設定します。Rev アカウントに依頼者の DevRev ユーザー DON を設定し、`conversation_id` は省略します。対象はテスト組織の検証チケットに絞ります。秘密値はサーバー側の環境に置いてください。
+
+```bash
+python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --no-proxy-headers
+```
+
+ログイン後にチケット一覧を開きます。このモードでは DevRev から顧客公開のチケットと返信を読み取ります。会話の投稿経路は無効です。返信は既定で無効です。
+
+返信も検証する場合は、直接担当する Dev アカウントを追加し、`SUPPORT_LOCAL_TICKET_REPLIES=true` と下表の返信用設定を指定します。投稿できるのは、読み取り対象でもあり、専用チケットの DON と検証用外部参照の両方が一致する顧客公開チケットに限ります。Rev アカウントは顧客公開の返信を閲覧できます。`SUPPORT_LOCAL_REV_REPLIES=true` を併用する場合は、同じ専用チケットの依頼者本人にも返信を許可します。Rev からの返信は担当 Dev の画面で「依頼者（Rev）」と表示します。既定の代理投稿では DevRev の投稿者はサーバートークンのユーザーで、本文にサイト経由と明記します。`SUPPORT_LOCAL_REV_AAT` と依頼者の `rev_user_ref` を設定した場合は、DevRev が返したセッションの本人 ID を照合し、そのセッションで投稿します。認証や本人確認に失敗した場合は代理投稿に切り替えません。
+
+## 環境変数
+
+| 変数 | 用途 |
+|---|---|
+| `SUPPORT_MODE` | 既定は `disabled`。`ticket-local` はローカル専用のチケット検証モード。`conversation-preview` は Vercel Preview でサポート画面だけを起動し、履歴を DevRev Conversation に保存する。`demo` は Vercel 外の SQLite 専用。`agent-preview` は PostgreSQL 専用で、Vercel の Production では無効 |
+| `DATABASE_URL` | ローカルの専用 SQLite、または接続確認用 PostgreSQL |
+| `SUPPORT_PREVIEW_ACCOUNTS` | `conversation-preview` または `ticket-local` のサーバー専用 JSON 配列。各アカウントに `id`（32桁小文字16進数）、`username`、`password_hash`（Werkzeug PBKDF2-SHA256）、`role`、`devrev_user_id`、`conversation_id` を設定 |
+| `SUPPORT_PREVIEW_SESSION_KEY` | プレビュー専用の32文字以上のランダムなセッション署名鍵 |
+| `SUPPORT_CONVERSATION_TOKEN` | テスト Conversation のタイムラインを読み書きできるサーバー専用トークン |
+| `SUPPORT_TICKET_TOKEN`、`SUPPORT_TICKET_FIXTURES` | 任意。検証組織のチケット読み取り用トークンと、`TKT-12=don:…:ticket/12` 形式の対象一覧（複数はカンマ区切り） |
+| `SUPPORT_LOCAL_TICKET_REPLIES` | 既定は `false`。ローカルで専用チケットへの返信を検証するときだけ `true` に設定 |
+| `SUPPORT_LOCAL_REV_REPLIES` | 既定は `false`。ローカルの専用チケットで依頼者本人の返信も試す場合に設定 |
+| `SUPPORT_LOCAL_REV_AAT` | 任意。Rev 本人としての投稿を検証する際の、同じテスト組織のサーバー専用アプリ認証トークン |
+| `SUPPORT_PREVIEW_REV_AAT` | 任意。`conversation-preview` の Vercel Preview で、専用チケットの依頼者本人からの返信を検証するための、同じテスト組織のサーバー専用アプリ認証トークン。依頼者アカウントの `rev_user_ref` と返信用設定も必要です。認証・本人確認に失敗した場合は投稿を中止します |
+| `SUPPORT_PREVIEW_TICKET_NOTES` | 既定は `false`。Vercel Preview で専用チケットの直接担当 Dev に社内メモの追加を許可する場合に `true`。返信用設定を併用し、DevRev には `visibility: internal` で保存します |
+| `SUPPORT_TICKET_REPLY_FIXTURE`、`SUPPORT_TICKET_REPLY_TOKEN` | 任意。実返信を試す専用チケット DON（読み取り対象にも指定）と、返信用のサーバー専用トークン |
+| `SUPPORT_AGENT_ROUTE` | `beta`（既定）は API リファレンスの経路。`internal` はガイドに記載の経路 |
+| `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN` | 検証用 CX エージェントの ID とサーバー専用トークン |
+| `SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` | 対象 Webhook の ID と、DevRev が返した Base64 形式の HMAC 署名鍵 |
+| `SUPPORT_WEBHOOK_VERIFY_KEY` | 初回登録の間だけ、DevRev に登録する `x-api-key` の共有値。署名鍵を設定した後は署名を使用 |
+
+チケット本体は DevRev から取得し、別の DB へコピーしません。`agent-preview` はログインと会話履歴に PostgreSQL を使います。`conversation-preview` はアカウント対応を環境変数に置き、質問と返答を事前に作成した専用のテスト Conversation の非公開タイムラインに保存します。DevRev のエージェント文脈は `session_object` で維持されます。
+
+`conversation-preview` はプレビュー専用の環境変数から署名鍵を導出します。他のモードは既存の DB 管理の共通鍵から導出します。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
+
+## Rev認証用AATのローテーション
+
+対象はテスト組織 `kon-testtest-111` の `conversation-preview` 構成です。サーバーはAATを使ってRev本人の短命なセッショントークンを取得します。サポート画面のログインCookieとは別に管理するため、AATの切り替えに伴う再ログインは不要です。
+
+1. 旧AATが有効な間に、既存サービスアカウントの**完全なDON**を `client_id` に指定し、`auth-tokens.create` で通常AAT（`urn:devrev:params:oauth:token-type:aat`）を発行します。発行者は対象サービスアカウントの作成者、または同じDev組織の `Admins` メンバーです。確認したSTSでは、対象は同じ組織の実在する非既定サービスアカウントである必要があります。 [発行API](https://developer.devrev.ai/api-reference/auth-tokens/create) · [STSの認可と主体選択](https://github.com/devrev/sts/blob/1e575393db5f276928af773e2dec92abf177ee1f/internal/service/aat.go#L300-L355)
+2. サーバー側で新旧JWTの `sub` を完全一致で照合し、後継の `exp` が旧AATより後であることを確かめます。両方が有効な間に後継AATでテスト用Revのセッショントークンを取得し、本人のIDと照合します。 `client_id` や管理APIの `subject` も調査に使えますが、同一主体の判定にはJWTの `sub` を使います。トークン本体はサーバー側のシークレットに保管します。
+3. 旧AATを `SUPPORT_PREVIEW_REV_AAT`、後継AATを `SUPPORT_PREVIEW_REV_NEXT_AAT` に設定します。 `SUPPORT_REV_AAT_SWITCH_BEFORE_SECONDS` の既定値は60秒です。サーバーはRev認証の要求ごとに、旧AATが切り替え時刻に達し、後継AATが同じ `sub` で有効期限も長い場合に後継を選びます。トークンの発行と登録は運用担当が行います。 [実装](../sites/support/tickets.py#L59) · [設定](../sites/support/config.py#L63)
+4. 同じサイトログインで切り替え前と旧AAT失効後に新規CONVを作成します。失効後は旧AATでのRevトークン取得が拒否されることを確認します。その後、後継AATを使うアプリから投稿し、DevRevでCONVの作成者と質問の `created_by` がRev本人であること、エージェント返答が保存されて画面に表示されることを照合します。
+5. 検証後は使用中の後継AATを現行枠に移す運用とし、次回の後継AATを期限前に準備します。後継AATの事前確認に失敗した場合は、旧AATが有効なうちに設定を修正します。現行実装の切り替え判定はJWTの値を読むため、実際の交換成功も確認してください。
+
+テスト組織では、完全なDONを指定して発行した新旧AATの `sub` が一致しました。期限前の切り替えは `CONV-85` で検証しました。自然失効後の検証では、旧AATの交換が `401` になってから、同じログインのkon-111が `CONV-87` を作成し、本人名義で質問を投稿しました。DevRevへの返答保存とチャット履歴への表示も確認済みです。
+
+発行が拒否された場合は、発行者の作成者IDまたは `Admins` 所属、対象DONの組織と種別、既定アカウントかどうかを確認します。AIエージェントのサービスアカウントにはGateway側の発行制限もあります。過去の `aat:act-as` の403は当時のログがなく、拒否箇所は未特定です。 [Gatewayの判定](https://github.com/devrev/gateway/blob/4ac456fdeff0f72820ccccb2b73b6bf007f081d3/tokens.go#L375-L421)
+
+## DevRev Conversation を使うプレビュー
+
+テスト組織でアカウントごとに専用の Support Conversation を作り、その ID を `SUPPORT_PREVIEW_ACCOUNTS` に割り当てます。履歴と権限はログイン済みアカウントの割り当てから解決し、ブラウザから Conversation ID は受け付けません。会話本文は DevRev に非公開コメントとして保存し、保存時の参照 ID で質問と返答を対応づけます。チケット返信は既定で無効です。Webhook の未登録時は画面を表示でき、チャット送信は登録後の構成で有効になります。
+
+## 接続確認と投稿確認
+
+1. **接続確認は明示承認後に行う。** テスト組織、テストデータ専用の CX エージェント、分離した PostgreSQL と HTTPS プレビューを用意する。エージェントが扱うデータと実行できる処理を確認する。テストアカウントは `python -m sites.support.setup add-account <username> <rev|dev> <DevRev-user-DON>` で登録し、対話入力でパスワードを設定する。
+2. `POST /support/webhooks/devrev` を `ai_agent_response` で登録し、チャレンジが通ったら Webhook ID と署名鍵を設定する。対象組織での API 経路、必要なトークン種別・スコープ、イベントの外側の JSON と署名の形式を確認する。同じ `session_object` で複数回送信し、返答が履歴に残ること、Vercel の別リクエストから処理状態を読めることを確かめる。チャット履歴はサイトの DB に保存する。DevRev のサポート Conversation やチケットへの連動は別途確認する。
+3. **チケットはまず読み取りを確認する。** `works.list` と `works.get` で、テスト組織の Rev ユーザーとチケットの関係、顧客公開範囲、Dev ユーザーの担当とチーム権限の判定に使えるフィールドを確認する。`timeline-entries.list` で本文と公開範囲を確認する。Rev への表示は顧客公開の項目に絞る。プレビューの読み取りは、設定で指定したテストチケットに限定する。Rev は本人が依頼した顧客公開チケットを、Dev は本人担当または DevRev 側で所属が確認できたチームのチケットを閲覧できる。プレビューの返信は既定で無効にする。
+4. **投稿は読み取りとは別の明示承認後に行う。** 読み取り対象のうち、専用の `SUPPORT_TICKET_REPLY_FIXTURE` と `support-reply-preview-` で始まる外部参照の両方が一致する顧客公開のテストチケットだけを使う。投稿は直接担当の Dev アカウントに限定し、`timeline-entries.create` で `visibility: external` を指定する。必要なチケットのスコープ、実際の投稿者、顧客からの表示と通知、重複防止に使える `external_ref` を確認する。実顧客チケットと本番環境は検証対象外。
+
+
+## 専用チケットへの返信の検証（2026-12-02）
+
+- `kon-testtest-111` に連絡先を持たない架空の Rev ユーザーと、今回専用の `TKT-110` を作成した。
+- Vercel Preview で直接担当の Dev アカウントが返信を送信し、DevRev のタイムラインを直接取得した。本文が一致する `external` コメントは 1 件で、投稿者は今回使用したトークンの Dev ユーザーだった。新しい Chrome セッションで依頼者の Rev アカウントにログインし、同じ返信を確認した。
+- 未ログインは 401、担当外の Dev は 404、閲覧権限のみの Rev と CSRF トークンが無効な担当 Dev は 403 だった。いずれも DevRev に返信を作成しなかった。
+- 実顧客チケットへの投稿と既存本番環境の変更は行っていない。テスト返信は `TKT-110` に検証記録として残した。
+
+### 検討事項 — 返信のメール通知
+
+- 通知検証専用の `TKT-112` では、Vercel Preview から送った公開返信が Rev の画面に表示され、社内メモは担当 Dev の画面にだけ表示された。検証用の受信箱にはどちらのメールも届かなかった。
+- 現在の返信経路は `timeline-entries.create` でコメントを保存する。公開返信のメール送信条件と経路を検討し、テスト組織で公開返信の到達と社内メモの非通知を確認する。
+
+## DevRev Conversation への履歴保存の検証（2026-12-02）
+
+- `conversation-preview` の Vercel Preview でログインし、同じ会話で質問を 2 回送信した。都道府県名を省いた追質問でも京都を引き継いだ。
+- 新しいブラウザセッションで再ログインし、2 往復分を再取得できた。テスト組織 `kon-testtest-111` の `CONV-66` を直接読み、質問と返答の 4 件が非公開コメントとして画面と一致することを確認した。別の Rev アカウントの履歴は空だった。
+- Rev の 2 アカウントはそれぞれ `TKT-107` と `TKT-12` を閲覧でき、互いのチケットの詳細は 404 だった。担当 Dev は `TKT-105` の担当情報と社内メモを閲覧できた。プレビューに返信フォームは表示されなかった。
+- 外部 DB の追加は不要だった。会話ログは DevRev のテスト Conversation に残し、チケットの書き込みと既存本番のデプロイ・設定変更は行っていない。
+
+## 接続検証の結果（2026-12-02）
+
+- `kon-testtest-111` のテスト用 CX エージェントに対し、`POST /ai-agents.events.execute-async` が 200 を返した。独立した Vercel プレビューで署名チャレンジと `progress`、`message`、`suggestions` を受信した。署名は Base64 でデコードした鍵を使い、受信した本文の HMAC-SHA256 を Base64 に変換して照合した。
+- 京都を伝えた会話に都道府県名を省略して追質問すると京都を引き継いだ。同じ追質問を新しい会話に送ると京都は出なかった。サポート Conversation は対象エージェントと実行時刻で検索した範囲で 0 件だった。検証用の受信処理は外部 DB を使用しなかった。
+- 実データで Rev の依頼者本人と Dev の担当者が閲覧でき、別ユーザーは一覧から除外され、詳細が 404 になることを確認した。Rev は外部公開コメントのみ取得できた。チーム所属の分岐は自動テストで検証した。テスト組織のグループ 9 件に対応するチーム担当チケットは取得できなかった。
+- この回の Vercel 検証は Webhook 受信まで。画面を通した結果は上の「DevRev Conversation への履歴保存の検証」を参照。返信投稿と既存本番デプロイの更新は行っていない。
+
+[Agents async API ガイド](https://developer.devrev.ai/beta/guides/agents-async-api) · [ベータリファレンス](https://developer.devrev.ai/beta/api-reference/ai-agents/ai-agent-events-execute-async) · [Webhook](https://developer.devrev.ai/guides/webhooks)
+
+[チケット一覧](https://developer.devrev.ai/beta/api-reference/works/list) · [チケット詳細](https://developer.devrev.ai/beta/api-reference/works/get) · [返信一覧](https://developer.devrev.ai/beta/api-reference/timeline-entries/list) · [返信作成](https://developer.devrev.ai/api-reference/timeline-entries/create)

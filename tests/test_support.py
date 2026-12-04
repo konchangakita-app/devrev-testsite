@@ -1,0 +1,632 @@
+"""Use an isolated SQLite database and simulate the DevRev transport."""
+
+import base64
+import json
+import os
+import re
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from hmac import digest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+from werkzeug.security import generate_password_hash
+
+TEMP = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = f"sqlite:///{Path(TEMP.name) / 'support.db'}"
+os.environ["DEMO_GATE_ENABLED"] = "false"
+os.environ["SUPPORT_MODE"] = "demo"
+
+from app.main import app  # noqa: E402
+from sites.support.config import settings  # noqa: E402
+from sites.support.main import preview_app  # noqa: E402
+from sites.support.setup import seed_demo  # noqa: E402
+
+
+def csrf(response):
+    return re.search(r'name="csrf" value="([^"]+)"', response.text)[1]
+
+
+def login(client, username):
+    token = csrf(client.get("/support/"))
+    result = client.post(
+        "/support/login",
+        data={"csrf": token, "username": username, "password": "support-demo-2026"},
+        follow_redirects=False,
+    )
+    assert result.status_code == 303, result.text
+    return csrf(client.get("/support/"))
+
+
+def send_chat(client, csrf_token, message, submission=None):
+    if submission is None:
+        submission = client.get("/support/chat").headers["X-Support-Chat-Submission"]
+    return client.post("/support/chat", data={"csrf": csrf_token, "message": message, "submission": submission})
+
+
+class SupportTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        seed_demo()
+
+    def setUp(self):
+        self.client = TestClient(app, base_url="https://testserver")
+
+    def tearDown(self):
+        self.client.close()
+
+    def test_mounts_and_assets(self):
+        for path in ("/", "/health", "/restaurant/health", "/employee/health", "/support/", "/support/static/chat.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_login_csrf_logout_and_anonymous_permissions(self):
+        self.assertEqual(self.client.get("/support/chat").status_code, 401)
+        self.assertEqual(self.client.get("/support/tickets", follow_redirects=False).status_code, 303)
+        form = {"username": "customer-a", "password": "wrong-password"}
+        self.assertEqual(self.client.post("/support/login", data={**form, "csrf": "wrong"}).status_code, 403)
+        response = self.client.post("/support/login", data={**form, "csrf": csrf(self.client.get("/support/"))})
+        self.assertEqual(response.status_code, 401)
+        token = login(self.client, "customer-a")
+        self.assertIn("メッセージ", self.client.get("/support/").text)
+        self.assertEqual(self.client.post("/support/logout", data={"csrf": token}).status_code, 200)
+        self.assertEqual(self.client.get("/support/chat").status_code, 401)
+
+    def test_rev_tickets_and_replies_are_scoped(self):
+        token = login(self.client, "customer-a")
+        listing = self.client.get("/support/tickets").text
+        self.assertIn("DEMO-101", listing)
+        for ticket in ("DEMO-102", "DEMO-103", "DEMO-104"):
+            self.assertNotIn(ticket, listing)
+            self.assertEqual(self.client.get(f"/support/tickets/{ticket}").status_code, 404)
+            response = self.client.post(f"/support/tickets/{ticket}/replies", data={"csrf": token, "message": "拒否確認"})
+            self.assertEqual(response.status_code, 404)
+        detail = self.client.get("/support/tickets/DEMO-101")
+        self.assertNotIn("社内メモ", detail.text)
+        self.assertNotIn("demo-dev-a", detail.text)
+        self.assertIn("no-store", detail.headers["cache-control"])
+        path = "/support/tickets/DEMO-101/replies"
+        self.assertEqual(self.client.post(path, data={"csrf": "wrong", "message": "拒否確認"}).status_code, 403)
+        result = self.client.post(path, data={"csrf": token, "message": "<b>返信テスト</b>", "visibility": "internal"})
+        self.assertIn("&lt;b&gt;返信テスト&lt;/b&gt;", result.text)
+        self.assertNotIn("<b>返信テスト</b>", result.text)
+
+    def test_dev_ticket_permissions_cover_assignment_and_team(self):
+        token = login(self.client, "staff-a")
+        listing = self.client.get("/support/tickets").text
+        for ticket in ("DEMO-101", "DEMO-103", "DEMO-104"):
+            self.assertIn(ticket, listing)
+            self.assertEqual(self.client.get(f"/support/tickets/{ticket}").status_code, 200)
+        self.assertNotIn("DEMO-102", listing)
+        self.assertEqual(self.client.get("/support/tickets/DEMO-102").status_code, 404)
+        self.assertEqual(self.client.post(
+            "/support/tickets/DEMO-102/replies", data={"csrf": token, "message": "拒否確認"}
+        ).status_code, 404)
+        detail = self.client.get("/support/tickets/DEMO-103").text
+        for text in ("社内メモ", "demo-dev-b", "窓口"):
+            self.assertIn(text, detail)
+
+    def test_chat_state_and_isolation(self):
+        token = login(self.client, "customer-a")
+        with patch("sites.support.store.time") as store_clock:
+            store_clock.time.return_value = 1000
+            self.assertEqual(send_chat(self.client, token, "予約の相談").status_code, 202)
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "pending")
+            self.assertEqual(send_chat(self.client, token, "重複送信").status_code, 409)
+        with patch("sites.support.store.time") as store_clock:
+            store_clock.time.return_value = 1003
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "answered")
+            self.assertEqual(send_chat(self.client, token, "失敗テスト").status_code, 202)
+        with patch("sites.support.store.time") as store_clock:
+            store_clock.time.return_value = 1006
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
+        with TestClient(app, base_url="https://testserver") as other:
+            login(other, "customer-b")
+            self.assertEqual(other.get("/support/chat").json(), [])
+
+    def test_agent_transport_progress_terminal_and_signed_webhook(self):
+        with patch.dict(os.environ, {
+            "SUPPORT_MODE": "agent-preview",
+            "SUPPORT_AGENT_ID": "demo-agent",
+            "SUPPORT_AGENT_TOKEN": "test-token",
+            "SUPPORT_WEBHOOK_ID": "demo-webhook",
+            "SUPPORT_WEBHOOK_SECRET": base64.b64encode(b"test-secret").decode(),
+        }), patch("sites.support.config.is_sqlite_database", return_value=False), patch(
+            "sites.support.agent.httpx.post"
+        ) as outbound:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            token = login(self.client, "customer-a")
+            self.assertEqual(send_chat(self.client, token, "接続試験").status_code, 202)
+            request = outbound.call_args.kwargs
+            self.assertEqual(request["headers"]["Authorization"], "Bearer test-token")
+            self.assertEqual(request["json"]["event"]["input_message"]["message"], "接続試験")
+            self.assertEqual(request["json"]["webhook_target"]["webhook"], "demo-webhook")
+            path = "/support/webhooks/devrev"
+            event = {
+                "webhook_id": "demo-webhook",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "payload": {"type": "ai_agent_response", "ai_agent_response": {
+                    "agent": "demo-agent",
+                    "agent_response": "progress",
+                    "session_object": request["json"]["session_object"],
+                    "client_metadata": request["json"]["client_metadata"],
+                }},
+            }
+
+            def deliver():
+                raw = json.dumps(event).encode()
+                signature = base64.b64encode(digest(b"test-secret", raw, "sha256")).decode()
+                with patch.dict(os.environ, {"DEMO_GATE_ENABLED": "true"}):
+                    return self.client.post(path, content=raw, headers={"X-DevRev-Signature": signature})
+
+            self.assertEqual(self.client.post(path, json=event).status_code, 403)
+            self.assertEqual(deliver().status_code, 200)
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "pending")
+            data = event["payload"]["ai_agent_response"]
+            data.update(agent_response="message", message="テスト応答")
+            self.assertEqual(deliver().status_code, 200)
+            data["message"] = "二重配信による上書き"
+            self.assertEqual(deliver().status_code, 200)
+            data.update(agent_response="suggestions", suggestions=["別の質問"])
+            self.assertEqual(deliver().status_code, 200)
+            self.assertEqual(self.client.get("/support/chat").json()[-1]["answer"], "テスト応答")
+            event["timestamp"] = "2000-01-01T00:00:00Z"
+            self.assertEqual(deliver().status_code, 400)
+            self.assertEqual(send_chat(self.client, token, "応答待ち").status_code, 202)
+            self.assertEqual(outbound.call_args.kwargs["json"]["session_object"], request["json"]["session_object"])
+            after_timeout = time.time() + 181
+            with patch("sites.support.store.time") as store_clock:
+                store_clock.time.return_value = after_timeout
+                self.assertEqual(self.client.get("/support/chat").json()[-1]["state"], "failed")
+
+    def test_preview_tickets_use_read_only_identity_filters(self):
+        with patch.dict(os.environ, {
+            "SUPPORT_MODE": "agent-preview",
+            "SUPPORT_TICKET_TOKEN": "test-read-token",
+            "SUPPORT_TICKET_FIXTURES": "TKT-12=don:core:dvrv-jp-1:devo/test:ticket/12",
+        }), patch("sites.support.config.is_sqlite_database", return_value=False), patch(
+            "sites.support.main.ticket_client"
+        ) as ticket_api:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            object_id = "don:core:dvrv-jp-1:devo/test:ticket/12"
+            work = {
+                "id": object_id, "display_id": "TKT-12", "type": "ticket", "title": "テストチケット",
+                "visibility": {"label": "external"}, "reported_by": [{"id": "demo-rev-a"}],
+                "owned_by": [{"id": "demo-dev-a", "display_name": "内部担当者"}],
+            }
+
+            def read(path, params):
+                if path == "/works.list":
+                    payload = {"works": [work]}
+                elif path == "/works.get":
+                    payload = {"work": work}
+                elif path == "/groups.members.list":
+                    members = {"窓口": "demo-dev-a", "運用": "demo-dev-b"}
+                    payload = {"members": [{"member": {"id": members[params["group"]]}}]}
+                elif path == "/timeline-entries.list":
+                    payload = {"timeline_entries": [
+                        {"type": "timeline_comment", "body": "公開返信", "visibility": "external"},
+                        {"type": "timeline_comment", "body": "内部の記録", "visibility": "internal"},
+                        {"type": "timeline_comment", "body": "非公開の記録", "visibility": "private"},
+                    ]}
+                else:
+                    self.fail(f"Unexpected request {path}")
+                return httpx.Response(200, json=payload, request=httpx.Request("GET", "https://api.devrev.ai" + path))
+
+            api = ticket_api.return_value.__enter__.return_value
+            api.get.side_effect = read
+            token = login(self.client, "customer-a")
+            self.assertIn("TKT-12", self.client.get("/support/tickets").text)
+            self.assertEqual(api.get.call_args.kwargs["params"]["reported_by"], "demo-rev-a")
+            detail = self.client.get("/support/tickets/TKT-12")
+            self.assertIn("公開返信", detail.text)
+            self.assertNotIn("内部の記録", detail.text)
+            self.assertNotIn("内部担当者", detail.text)
+            self.assertNotIn("返信する", detail.text)
+            self.assertEqual(api.get.call_args.kwargs["params"]["visibility"], ["external"])
+            self.assertEqual(self.client.post("/support/tickets/TKT-12/replies", data={
+                "csrf": token, "message": "拒否される返信",
+            }).status_code, 404)
+            login(self.client, "customer-b")
+            self.assertNotIn("TKT-12", self.client.get("/support/tickets").text)
+            self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 404)
+            login(self.client, "staff-a")
+            detail = self.client.get("/support/tickets/TKT-12").text
+            self.assertIn("内部の記録", detail)
+            self.assertIn("内部担当者", detail)
+            self.assertNotIn("非公開の記録", detail)
+            work["owned_by"] = [{"id": "other-owner", "display_name": "別の担当者"}]
+            work["group"] = {"id": "窓口", "name": "窓口"}
+            self.assertIn("TKT-12", self.client.get("/support/tickets").text)
+            self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 200)
+            login(self.client, "staff-b")
+            self.assertEqual(self.client.get("/support/tickets/TKT-12").status_code, 404)
+            api.post.assert_not_called()
+
+    def test_db_free_preview_persists_and_loads_conversation(self):
+        conversation = "don:core:dvrv-jp-1:devo/test:conversation/12"
+        identity = "don:identity:dvrv-jp-1:devo/test:revu/1"
+        account_id = "a" * 32
+        account = {
+            "id": account_id, "username": "preview-rev", "role": "rev", "devrev_user_id": identity,
+            "conversation_id": conversation,
+            "password_hash": generate_password_hash("support-demo-2026", method="pbkdf2:sha256"),
+        }
+        entries = []
+
+        def transport(method, path, **kwargs):
+            if method == "GET":
+                self.assertEqual(path, "/timeline-entries.list")
+                self.assertEqual(kwargs["params"]["object"], conversation)
+                return {"timeline_entries": list(entries)}
+            self.assertEqual(path, "/timeline-entries.create")
+            entry = kwargs["json"]
+            self.assertEqual(entry["object"], conversation)
+            self.assertEqual(entry["visibility"], "private")
+            entries.append({**entry, "created_date": datetime.now(timezone.utc).isoformat()})
+            return {}
+
+        with patch.dict(os.environ, {
+            "VERCEL_ENV": "preview",
+            "SUPPORT_MODE": "conversation-preview",
+            "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
+            "SUPPORT_CONVERSATION_TOKEN": "conversation-test",
+            "SUPPORT_AGENT_TOKEN": "agent-test",
+            "SUPPORT_AGENT_ID": "demo-agent",
+            "SUPPORT_WEBHOOK_ID": "demo-webhook",
+            "SUPPORT_WEBHOOK_SECRET": base64.b64encode(b"test-secret").decode(),
+        }), patch("sites.support.conversations.ConversationHistory.request", side_effect=transport), patch(
+            "sites.support.main.get_db", side_effect=AssertionError("Unexpected database access")
+        ), patch("sites.support.agent.get_db", side_effect=AssertionError("Unexpected database access")), patch(
+            "sites.support.agent.httpx.post"
+        ) as outbound:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            with TestClient(preview_app, base_url="https://testserver") as preview:
+                self.assertEqual(preview.get("/support/chat").status_code, 401)
+                token = login(preview, "preview-rev")
+                submission = preview.get("/support/chat").headers["X-Support-Chat-Submission"]
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください", submission).status_code, 202)
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください", submission).status_code, 202)
+                self.assertEqual(send_chat(preview, token, "別のメッセージ", submission).status_code, 409)
+                self.assertEqual(len(entries), 1)
+                outbound.assert_called_once()
+                self.assertEqual(preview.get("/support/chat").json()[0]["state"], "pending")
+                request = outbound.call_args.kwargs["json"]
+                event = {
+                    "webhook_id": "demo-webhook", "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "payload": {"type": "ai_agent_response", "ai_agent_response": {
+                        "agent": "demo-agent", "agent_response": "message", "message": "京都についての返答",
+                        "session_object": account_id, "client_metadata": request["client_metadata"],
+                    }},
+                }
+                raw = json.dumps(event).encode()
+                sig = base64.b64encode(digest(b"test-secret", raw, "sha256")).decode()
+                for _ in range(2):
+                    callback = preview.post("/support/webhooks/devrev", content=raw, headers={"X-DevRev-Signature": sig})
+                    self.assertEqual(callback.status_code, 200)
+                self.assertEqual(len(entries), 2)
+                preview.post("/support/logout", data={"csrf": token})
+                token = login(preview, "preview-rev")
+                self.assertEqual(preview.get("/support/chat").json(), [{
+                    "message": "京都のことを教えてください", "answer": "京都についての返答", "state": "answered",
+                }])
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください", submission).status_code, 202)
+                self.assertEqual(len(entries), 2)
+                outbound.assert_called_once()
+                self.assertEqual(send_chat(preview, token, "京都のことを教えてください").status_code, 202)
+                self.assertEqual(len(entries), 3)
+                self.assertEqual(outbound.call_count, 2)
+                self.assertEqual(preview.post("/support/tickets/TKT-12/replies").status_code, 404)
+
+    def test_preview_ticket_creation_scopes_requester_and_retries(self):
+        from sites.support.config import PreviewAccount, SupportSettings
+        from sites.support.tickets import PreviewTickets
+        from fastapi import HTTPException
+
+        tenant = "dvrv-jp-1:devo/test"
+        identity = f"don:identity:{tenant}:revu/1"
+        part = f"don:core:{tenant}:product/2"
+        owner = f"don:identity:{tenant}:devu/1"
+        account = PreviewAccount(
+            id="a" * 32, username="creator", role="rev", devrev_user_id=identity,
+            conversation_id=f"don:core:{tenant}:conversation/1",
+            password_hash="pbkdf2:sha256:dummy",
+        )
+        stored = []
+        def transport(request):
+            if request.url.path == "/works.create":
+                payload = json.loads(request.content)
+                self.assertEqual(payload["reported_by"], [identity])
+                self.assertEqual(payload["owned_by"], [owner])
+                self.assertEqual(payload["applies_to_part"], part)
+                stored.append({
+                    **payload, "reported_by": [{"id": identity}], "owned_by": [{"id": owner}],
+                    "applies_to_part": {"id": part}, "id": f"don:core:{tenant}:ticket/22",
+                    "display_id": "TKT-22", "visibility": {"label": "external"},
+                })
+                return httpx.Response(201, json={"work": stored[-1]})
+            if request.url.path == "/works.list":
+                return httpx.Response(200, json={"works": list(stored)})
+            self.assertEqual(request.url.path, "/works.get")
+            return httpx.Response(200, json={"work": stored[0]})
+
+        with patch.dict(os.environ, {"VERCEL_ENV": "preview"}):
+            cfg = SupportSettings(
+                mode="conversation-preview", preview_session_key="s" * 40, preview_accounts=[account],
+                conversation_token="read", ticket_token="read",
+                ticket_fixtures=f"TKT-12=don:core:{tenant}:ticket/12",
+                preview_ticket_create_part=part, preview_ticket_create_owner=owner,
+            )
+            with httpx.Client(base_url="https://api.devrev.ai", transport=httpx.MockTransport(transport)) as api:
+                service = PreviewTickets(cfg, api)
+                self.assertEqual(service.create_for(account, "件名", "本文", "b"*32), "TKT-22")
+                self.assertEqual(service.create_for(account, "件名", "本文", "b"*32), "TKT-22")
+                self.assertEqual(len(stored), 1)
+                with self.assertRaises(HTTPException) as collision:
+                    service.create_for(account, "変更", "本文", "b"*32)
+                self.assertEqual(collision.exception.status_code, 409)
+                self.assertEqual([ticket.id for ticket in service.list_for(account)], ["TKT-22"])
+                self.assertEqual(service.work_for("TKT-22", account)["reported_by"], [{"id": identity}])
+                other = account.model_copy(update={"devrev_user_id": f"don:identity:{tenant}:revu/2"})
+                self.assertEqual(service.list_for(other), [])
+                with self.assertRaises(HTTPException) as forbidden:
+                    service.work_for("TKT-22", other)
+                self.assertEqual(forbidden.exception.status_code, 404)
+                disabled = cfg.model_copy(update={"preview_ticket_create_part": ""})
+                with self.assertRaises(HTTPException) as denied:
+                    PreviewTickets(disabled, api).create_for(account, "件名", "本文", "c"*32)
+                self.assertEqual(denied.exception.status_code, 403)
+
+    def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
+        self.check_ticket_reply_permissions(local=False)
+
+    def test_local_reply_requires_marked_fixture_and_direct_dev_owner(self):
+        self.check_ticket_reply_permissions(local=True)
+
+    def test_local_rev_can_reply_only_to_own_marked_ticket(self):
+        self.check_ticket_reply_permissions(local=True, rev_replies=True)
+
+    def test_local_native_rev_reply_checks_session_subject_and_author(self):
+        self.check_ticket_reply_permissions(local=True, rev_replies=True, native=True)
+
+    def test_preview_native_rev_reply_checks_session_subject_and_author(self):
+        self.check_ticket_reply_permissions(local=False, rev_replies=True, native=True)
+
+    def test_preview_internal_notes_require_direct_dev_and_stay_hidden_from_rev(self):
+        self.check_ticket_reply_permissions(local=False, notes=True)
+
+    def check_ticket_reply_permissions(
+        self, *, local: bool, rev_replies: bool = False, native: bool = False, notes: bool = False,
+    ):
+        ticket = "don:core:dvrv-jp-1:devo/test:ticket/12"
+        other_ticket = "don:core:dvrv-jp-1:devo/test:ticket/13"
+        read_token, write_token = "read-test", "write-test"
+        accounts = [
+            {
+                "id": str(i) * 32, "username": name, "role": role,
+                "devrev_user_id": f"don:identity:dvrv-jp-1:devo/test:{kind}/{i}",
+                "conversation_id": f"don:core:dvrv-jp-1:devo/test:conversation/{i}",
+                "password_hash": generate_password_hash("support-demo-2026", method="pbkdf2:sha256"),
+            }
+            for i, (name, role, kind) in enumerate((
+                ("reply-staff", "dev", "devu"), ("reply-reader", "rev", "revu"),
+                ("reply-outsider", "dev", "devu"), ("reply-other-rev", "rev", "revu"),
+            ), 1)
+        ]
+        def mocked_jwt(subject):
+            payload = base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=")
+            return f"header.{payload}.signature"
+
+        accounts[1]["rev_user_ref"] = "confirmed-rev-ref"
+        aat = mocked_jwt("don:identity:dvrv-jp-1:devo/test:svcacc/1")
+        rev_session = mocked_jwt(accounts[1]["devrev_user_id"])
+        session_subject = {"value": accounts[1]["devrev_user_id"]}
+        work = {
+            "id": ticket, "display_id": "TKT-12", "type": "ticket", "title": "返信の検証",
+            "visibility": {"label": "external"}, "external_ref": "support-reply-preview-test",
+            "owned_by": [{"id": accounts[0]["devrev_user_id"]}],
+            "reported_by": [{"id": accounts[1]["devrev_user_id"]}],
+        }
+        stored = []
+
+        def handler(request):
+            authorization = request.headers["Authorization"]
+            if authorization == f"Bearer {aat}":
+                self.assertEqual(request.url.path, "/auth-tokens.create")
+                self.assertEqual(json.loads(request.content), {"rev_info": {"user_ref": "confirmed-rev-ref"}})
+                return httpx.Response(201, json={"access_token": mocked_jwt(session_subject["value"])})
+            if authorization in {f"Bearer {write_token}", f"Bearer {rev_session}"}:
+                self.assertEqual((request.method, request.url.path), ("POST", "/timeline-entries.create"))
+                payload = json.loads(request.content)
+                self.assertEqual(payload["object"], ticket)
+                if payload["external_ref"].startswith("kon-support-note/"):
+                    self.assertTrue(notes)
+                    self.assertEqual(authorization, f"Bearer {write_token}")
+                    self.assertEqual(payload["visibility"], "internal")
+                else:
+                    self.assertEqual(payload["visibility"], "external")
+                if payload["external_ref"].startswith("kon-support-reply/rev/") and native:
+                    self.assertEqual(authorization, f"Bearer {rev_session}")
+                    payload["created_by"] = {"type": "rev_user", "id": accounts[1]["devrev_user_id"]}
+                if any(item['external_ref'] == payload['external_ref'] for item in stored):
+                    return httpx.Response(409)
+                stored.append(payload)
+                return httpx.Response(201, json={"timeline_entry": payload})
+            self.assertEqual(request.headers["Authorization"], f"Bearer {read_token}")
+            self.assertEqual(request.method, "GET")
+            if request.url.path == "/works.get":
+                return httpx.Response(200, json={"work": work})
+            if request.url.path == "/works.list":
+                return httpx.Response(200, json={"works": [work]})
+            self.assertEqual(request.url.path, "/timeline-entries.list")
+            if notes and request.url.params.get_list("visibility") == ["internal"]:
+                return httpx.Response(200, json={"timeline_entries": [e for e in stored if e["visibility"] == "internal"]})
+            return httpx.Response(200, json={"timeline_entries": stored})
+
+        def client_for(token):
+            return httpx.Client(
+                base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"},
+                transport=httpx.MockTransport(handler),
+            )
+
+        with patch.dict(os.environ, {
+            "VERCEL": "" if local else "1",
+            "VERCEL_ENV": "" if local else "preview",
+            "SUPPORT_MODE": "ticket-local" if local else "conversation-preview",
+            "SUPPORT_LOCAL_TICKET_REPLIES": "true" if local else "false",
+            "SUPPORT_LOCAL_REV_REPLIES": "true" if rev_replies or not local else "false",
+            "SUPPORT_LOCAL_REV_AAT": aat if native and local else "",
+            "SUPPORT_PREVIEW_REV_AAT": aat if native and not local else "",
+            "SUPPORT_PREVIEW_TICKET_NOTES": "true" if notes or local else "false",
+            "SUPPORT_CONVERSATION_TOKEN": "conversation-test", "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40,
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_TICKET_TOKEN": read_token,
+            "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
+            "SUPPORT_TICKET_FIXTURES": f"TKT-12={ticket},TKT-13={other_ticket}",
+        }), patch("sites.support.main.ticket_client", side_effect=client_for), patch(
+            "sites.support.conversations.ConversationHistory.sessions", side_effect=lambda account: [account.conversation_id]
+        ):
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            path = "/support/tickets/TKT-12"
+            base_url = "http://127.0.0.1" if local else "https://testserver"
+            with TestClient(preview_app, base_url=base_url, client=("127.0.0.1", 12345)) as preview:
+                form = {"csrf": login(preview, "reply-outsider"), "message": "拒否確認", "submission": "c" * 32}
+                self.assertEqual(preview.post(path + "/replies", data=form).status_code, 404)
+                form["csrf"] = login(preview, "reply-other-rev")
+                self.assertEqual(preview.post(path + "/replies", data=form).status_code, 404)
+                form["csrf"] = login(preview, "reply-reader")
+                if rev_replies:
+                    self.assertIn("返信する", preview.get(path).text)
+                    self.assertEqual(preview.post(path + "/replies", data={**form, "csrf": "invalid"}).status_code, 403)
+                    self.assertEqual(preview.post("/support/tickets/TKT-13/replies", data=form).status_code, 404)
+                else:
+                    self.assertNotIn("返信する", preview.get(path).text)
+                    self.assertEqual(preview.post(path + "/replies", data=form).status_code, 403)
+                form["csrf"] = login(preview, "reply-staff")
+                self.assertIn("返信する", preview.get(path).text)
+                if not notes:
+                    self.assertNotIn("社内メモを追加する", preview.get(path).text)
+                    self.assertEqual(preview.post(path + "/notes", data=form).status_code, 404)
+                self.assertEqual(preview.post("/support/tickets/TKT-13/replies", data=form).status_code, 404)
+                work["external_ref"] = "ordinary-ticket"
+                self.assertEqual(preview.post(path + "/replies", data=form).status_code, 403)
+                work["external_ref"] = "support-reply-preview-test"
+                self.assertEqual(preview.post(path + "/replies", data={**form, "csrf": "invalid"}).status_code, 403)
+                self.assertEqual(stored, [])
+                form["message"] = "公開返信の保存確認"
+                for _ in range(2):
+                    self.assertEqual(preview.post(path + "/replies", data=form, follow_redirects=False).status_code, 303)
+                self.assertEqual(len(stored), 1)
+                login(preview, "reply-reader")
+                self.assertIn(form["message"], preview.get(path).text)
+                if rev_replies:
+                    form = {**form, "csrf": login(preview, "reply-reader"), "message": "依頼者の追加情報"}
+                    if native:
+                        session_subject["value"] = accounts[3]["devrev_user_id"]
+                        self.assertEqual(preview.post(path + "/replies", data=form).status_code, 502)
+                        self.assertEqual(len(stored), 1)
+                        session_subject["value"] = accounts[1]["devrev_user_id"]
+                    self.assertEqual(preview.post(path + "/replies", data=form, follow_redirects=False).status_code, 303)
+                    self.assertEqual(len(stored), 2)
+                    self.assertTrue(stored[-1]["external_ref"].startswith("kon-support-reply/rev/"))
+                    self.assertTrue(stored[-1]["body"].endswith(form["message"]))
+                    if native:
+                        self.assertEqual(stored[-1]["body"], form["message"])
+                        self.assertEqual(stored[-1]["created_by"]["type"], "rev_user")
+                    else:
+                        self.assertIn("サポートサイト経由", stored[-1]["body"])
+                    login(preview, "reply-staff")
+                    detail = preview.get(path).text
+                    self.assertIn("依頼者（Rev）", detail)
+                    self.assertIn(form["message"], detail)
+                if notes:
+                    note_path = path + "/notes"
+                    form = {**form, "message": "担当者向けの社内メモ", "visibility": "external"}
+                    form["csrf"] = login(preview, "reply-reader")
+                    self.assertNotIn("社内メモを追加する", preview.get(path).text)
+                    self.assertEqual(preview.post(note_path, data=form).status_code, 403)
+                    form["csrf"] = login(preview, "reply-outsider")
+                    self.assertEqual(preview.post(note_path, data=form).status_code, 404)
+                    form["csrf"] = login(preview, "reply-staff")
+                    self.assertIn("社内メモを追加する", preview.get(path).text)
+                    self.assertEqual(preview.post("/support/tickets/TKT-13/notes", data=form).status_code, 404)
+                    self.assertEqual(preview.post(note_path, data={**form, "csrf": "invalid"}).status_code, 403)
+                    work["external_ref"] = "ordinary-ticket"
+                    self.assertEqual(preview.post(note_path, data=form).status_code, 403)
+                    work["external_ref"] = "support-reply-preview-test"
+                    self.assertEqual(len(stored), 1)
+                    for _ in range(2):
+                        self.assertEqual(preview.post(note_path, data=form, follow_redirects=False).status_code, 303)
+                    self.assertEqual(len(stored), 2)
+                    self.assertIn(form["message"], preview.get(path).text)
+                    login(preview, "reply-reader")
+                    self.assertNotIn(form["message"], preview.get(path).text)
+            if (native or notes) and not local:
+                with patch.dict(os.environ, {"VERCEL_ENV": "production"}):
+                    settings.cache_clear()
+                    with TestClient(preview_app, base_url=base_url) as production:
+                        endpoint = "/notes" if notes else "/replies"
+                        self.assertEqual(production.post(path + endpoint, data=form).status_code, 404)
+                    self.assertEqual(len(stored), 2)
+                settings.cache_clear()
+
+    def test_local_ticket_reader_is_loopback_only_and_does_not_post(self):
+        ticket_id = "don:core:dvrv-jp-1:devo/test:ticket/110"
+        account = {
+            "id": "1" * 32, "username": "local-rev", "role": "rev",
+            "devrev_user_id": "don:identity:dvrv-jp-1:devo/test:revu/1",
+            "password_hash": generate_password_hash("support-demo-2026", method="pbkdf2:sha256"),
+        }
+        work = {
+            "id": ticket_id, "display_id": "TKT-110", "type": "ticket", "title": "検証チケット",
+            "visibility": {"label": "external"}, "reported_by": [{"id": account["devrev_user_id"]}],
+        }
+
+        def read(request):
+            self.assertEqual(request.method, "GET")
+            if request.url.path == "/works.list":
+                return httpx.Response(200, json={"works": [work]})
+            if request.url.path == "/works.get":
+                return httpx.Response(200, json={"work": work})
+            self.assertEqual(request.url.path, "/timeline-entries.list")
+            self.assertEqual(request.url.params.get_list("visibility"), ["external"])
+            return httpx.Response(200, json={"timeline_entries": [
+                {"type": "timeline_comment", "visibility": "external", "body": "公開済みの返信"},
+                {"type": "timeline_comment", "visibility": "internal", "body": "社内専用の返信"},
+            ]})
+
+        def client_for(token):
+            return httpx.Client(base_url="https://api.devrev.ai", transport=httpx.MockTransport(read))
+
+        with patch.dict(os.environ, {
+            "VERCEL": "", "VERCEL_ENV": "", "SUPPORT_MODE": "ticket-local", "SUPPORT_LOCAL_TICKET_REPLIES": "false",
+            "SUPPORT_PREVIEW_SESSION_KEY": "s" * 40, "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
+            "SUPPORT_TICKET_TOKEN": "read-test", "SUPPORT_TICKET_FIXTURES": f"TKT-110={ticket_id}",
+            "SUPPORT_TICKET_REPLY_TOKEN": "write-test", "SUPPORT_TICKET_REPLY_FIXTURE": ticket_id,
+        }), patch("sites.support.main.ticket_client", side_effect=client_for), patch(
+            "sites.support.main.get_db", side_effect=AssertionError("Unexpected database access")
+        ):
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            with TestClient(preview_app, base_url="http://127.0.0.1", client=("127.0.0.1", 12345)) as browser:
+                token = login(browser, "local-rev")
+                self.assertEqual(browser.get("/support/").url.path, "/support/tickets")
+                self.assertIn("TKT-110", browser.get("/support/tickets").text)
+                detail = browser.get("/support/tickets/TKT-110").text
+                self.assertIn("公開済みの返信", detail)
+                self.assertNotIn("社内専用の返信", detail)
+                self.assertNotIn("返信する", detail)
+                self.assertEqual(browser.get("/support/tickets/TKT-111").status_code, 404)
+                for endpoint in ("/support/chat", "/support/tickets/TKT-110/replies"):
+                    self.assertEqual(browser.post(endpoint, data={"csrf": token, "message": "拒否確認"}).status_code, 404)
+                self.assertEqual(browser.get("/support/", headers={"Host": "elsewhere.test"}).status_code, 400)
+            with TestClient(preview_app, base_url="http://127.0.0.1", client=("192.0.2.1", 12345)) as remote:
+                self.assertEqual(remote.get("/support/").status_code, 403)

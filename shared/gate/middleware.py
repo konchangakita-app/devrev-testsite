@@ -16,6 +16,7 @@ from shared.gate.tokens import (
 from shared.settings import is_demo_gate_enabled
 
 EXEMPT_PATHS = {"/health"}
+DEVREV_WEBHOOK_PATH = "/support/webhooks/devrev"
 EXEMPT_PREFIXES = ("/validation/crawl",)
 
 GATE_HTML = """<!DOCTYPE html>
@@ -43,6 +44,8 @@ class DemoGateMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         path = request.url.path
+        if request.method == "POST" and path == DEVREV_WEBHOOK_PATH:
+            return await call_next(request)
         if path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES):
             return await call_next(request)
 

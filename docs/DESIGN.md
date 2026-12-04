@@ -144,6 +144,7 @@ flowchart TB
 | `/employee/` | 社内ヘルプサイト | KON グループ従業員 | ✅ 実装済（`sites/employee`） | 社員向け app_id（Phase 1） |
 | `/it-sier/` | IT SIer サービスサイト | エンドユーザー（顧客企業） | 📋 未実装（ポータルに Coming soon 可） | 顧客向け app_id |
 | `/retail/` | 小売 EC / 店舗サイト | エンドユーザー（購買者） | 📋 未実装（ポータルに Coming soon 可） | 顧客向け app_id |
+| `/support/` | 独自サポートサイト | サポート用アカウント保有者 | ローカルデモ・接続プレビュー | — |
 
 **社内サイト（`/employee/`）は事業横断で共通。** 事業固有の社内手順は KB のカテゴリ・タグでフィルタする。
 
@@ -161,6 +162,13 @@ flowchart TB
 - 社員ログイン（デモ用簡易アカウント）
 - SoT: DevRev KB（Phase 1 は静的 Markdown でも可）
 - 記事で解決しない場合 → 社員向け PLuG で問い合わせ
+
+#### `/support/` — 独自サポート
+
+- 同一 FastAPI の独立マウントに、ログイン、会話、ローカルチケットを追加する。
+- サポートアカウントと DevRev ユーザーの対応、チャットの応答状態と履歴はサーバー側 DB に保持する。履歴は Agents のセッションと分けて管理する。
+- Rev のデモチケットは本人が依頼した顧客公開チケットに限定する。Dev のデモチケットは本人担当または所属チームに限定する。実組織への適用前に DevRev 側の権限との対応を検証する。
+- 独自チャットは Agents async API を接続候補とし、検証手順は [support.md](support.md) に記録する。サポートサイトのチャットでは PLuG を使用しない。
 
 #### `/it-sier/` — IT SIer（顧客向け）※将来
 
@@ -228,6 +236,7 @@ app = FastAPI()
 app.include_router(portal_router)              # GET /
 app.mount("/restaurant", restaurant_app)
 app.mount("/employee", employee_app)
+app.mount("/support", support_app)
 # app.mount("/it-sier", it_sier_app)           # 将来
 # app.mount("/retail", retail_app)             # 将来
 ```
@@ -455,7 +464,7 @@ Git リポジトリ（devrev-samplesite） 1つ
 | 項目 | 方針 |
 |------|------|
 | ミドルウェア | ルート `app/main.py` で全マウントの前に適用 |
-| 除外パス | `/health`（ヘルスチェック） |
+| 除外パス | `/health`、検証用の `/validation/crawl`、DevRev の署名を検証するサポート Webhook の POST |
 | **Vercel** | **追加の環境変数は不要**。`VERCEL=1`（プラットフォーム自動）でゲート ON |
 | 招待 URL | `VERCEL_URL` から自動生成。管理スクリプトは `--base-url` で上書き可 |
 | ローカル開発 | 既定 OFF。試すときだけ `.env` に `DEMO_GATE_ENABLED=true` |

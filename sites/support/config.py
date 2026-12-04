@@ -1,0 +1,132 @@
+import os
+import re
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from shared.settings import REPO_ROOT, is_sqlite_database
+
+
+class PreviewAccount(BaseModel):
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    username: str = Field(min_length=1, max_length=80)
+    password_hash: str = Field(pattern=r"^pbkdf2:sha256:")
+    role: Literal["rev", "dev"]
+    devrev_user_id: str
+    conversation_id: str | None = Field(default=None, pattern=r"^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+$")
+    conversation_ids: list[str] = Field(default_factory=list)
+    team: str | None = None
+    rev_user_ref: str | None = Field(default=None, min_length=1, max_length=512)
+
+    @model_validator(mode="after")
+    def validate_identity(self):
+        kind = "revu" if self.role == "rev" else "devu"
+        pattern = rf"don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:{kind}/[A-Za-z0-9_-]+"
+        if not re.fullmatch(pattern, self.devrev_user_id):
+            raise ValueError("Configured account must have a matching DevRev user ID")
+        if self.conversation_id and self.conversation_id.split(":")[2:4] != self.devrev_user_id.split(":")[2:4]:
+            raise ValueError("Configured account and Conversation must belong to the same DevRev tenant")
+        for conversation in self.conversation_ids:
+            if not re.fullmatch(r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:conversation/[A-Za-z0-9]+", conversation):
+                raise ValueError("Invalid Conversation ID")
+            if conversation.split(":")[2:4] != self.devrev_user_id.split(":")[2:4]:
+                raise ValueError("Conversation must belong to the account tenant")
+        return self
+
+
+class SupportSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=REPO_ROOT / ".env", env_prefix="SUPPORT_", extra="ignore"
+    )
+
+    mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "ticket-local"] = "disabled"
+    preview_accounts: list[PreviewAccount] = Field(default_factory=list)
+    preview_session_key: str = ""
+    conversation_token: str = ""
+    ticket_token: str = ""
+    ticket_fixtures: str = ""
+    preview_ticket_create_part: str = Field(
+        default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:(?:product|capability|feature|enhancement|runnable|linkable|part)/[A-Za-z0-9]+$",
+    )
+    preview_ticket_create_owner: str = Field(
+        default="", pattern=r"^$|^don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:devu/[A-Za-z0-9_-]+$",
+    )
+    ticket_reply_fixture: str = ""
+    ticket_reply_token: str = ""
+    preview_ticket_notes: bool = False
+    local_ticket_replies: bool = False
+    local_rev_replies: bool = False
+    local_rev_aat: str = ""
+    preview_rev_aat: str = ""
+    preview_rev_next_aat: str = ""
+    rev_aat_switch_before_seconds: int = Field(default=60, ge=1)
+    agent_token: str = ""
+    agent_id: str = ""
+    webhook_id: str = ""
+    webhook_secret: str = ""
+    webhook_verify_key: str = ""
+    agent_route: Literal["beta", "internal"] = "beta"
+
+    @model_validator(mode="after")
+    def validate_accounts(self):
+        for name in ("id", "username", "devrev_user_id", "conversation_id"):
+            values = [value for account in self.preview_accounts if (value := getattr(account, name)) is not None]
+            if len(set(values)) != len(values):
+                raise ValueError(f"Configured account {name} must be unique")
+        return self
+
+    @property
+    def uses_configured_accounts(self) -> bool:
+        return self.mode in {"conversation-preview", "ticket-local"}
+
+    @property
+    def tickets_enabled(self) -> bool:
+        return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
+
+    @property
+    def ticket_creation_enabled(self) -> bool:
+        return self.mode == "conversation-preview" and self.enabled and self.tickets_enabled and bool(
+            self.preview_ticket_create_part and self.preview_ticket_create_owner
+        )
+
+    @property
+    def ticket_replies_enabled(self) -> bool:
+        allowed_mode = self.mode == "conversation-preview" or (
+            self.mode == "ticket-local" and self.local_ticket_replies
+        )
+        return allowed_mode and self.enabled and self.tickets_enabled and bool(
+            self.ticket_reply_fixture and self.ticket_reply_token
+        )
+
+    @property
+    def ticket_notes_enabled(self) -> bool:
+        return self.mode == "conversation-preview" and self.preview_ticket_notes and self.ticket_replies_enabled
+
+    @property
+    def enabled(self) -> bool:
+        if self.mode == "demo":
+            return not os.environ.get("VERCEL") and is_sqlite_database()
+        if self.mode == "agent-preview":
+            return os.environ.get("VERCEL_ENV") != "production" and not is_sqlite_database()
+        if self.mode == "conversation-preview":
+            return (
+                os.environ.get("VERCEL_ENV") == "preview"
+                and len(self.preview_session_key) >= 32
+                and bool(self.preview_accounts and self.conversation_token)
+                and all(account.conversation_id for account in self.preview_accounts)
+            )
+        if self.mode == "ticket-local":
+            return (
+                not os.environ.get("VERCEL") and not os.environ.get("VERCEL_ENV")
+                and len(self.preview_session_key) >= 32 and bool(self.preview_accounts)
+                and self.tickets_enabled
+            )
+        return False
+
+
+@lru_cache
+def settings() -> SupportSettings:
+    return SupportSettings()

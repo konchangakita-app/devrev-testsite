@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}チケット{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>チケット</h1><p>閲覧できるお問い合わせの一覧です。</p></div>
+{% if create_enabled %}<p><a href="/support/tickets/new">チケットを作成</a></p>{% endif %}
+<section class="panel" aria-label="チケット一覧">
+  {% if tickets %}
+  <ul class="ticket-list">
+    {% for ticket in tickets %}
+    <li>
+      <a href="/support/tickets/{{ ticket.id }}">
+        <span><small>{{ ticket.id }}</small><strong>{{ ticket.title }}</strong></span>
+        <span class="ticket-state">{{ ticket.status }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>閲覧できるチケットはありません。</p>
+  {% endif %}
+</section>
+{% endblock %}

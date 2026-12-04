@@ -1,0 +1,76 @@
+:root {
+  font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif;
+  background: #f4f6f9;
+  color: #172234;
+  line-height: 1.6;
+  --ink: #172234;
+  --muted: #4d6076;
+  --line: #d8e1eb;
+  --brand: #174080;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--brand); }
+.site-header { background: #132743; color: #fff; }
+.header-inner, main { width: min(56rem, calc(100% - 2rem)); margin-inline: auto; }
+.header-inner, nav, .brand { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.header-inner { justify-content: space-between; padding-block: .8rem; }
+.brand, nav a { color: inherit; text-decoration: none; }
+.brand strong { letter-spacing: .07em; font-size: .85rem; }
+.brand span { border-left: 1px solid #7287a2; padding-left: 1rem; }
+nav a, .quiet { padding: .35rem .55rem; }
+nav a[aria-current] { background: #294365; border-radius: .35rem; }
+.quiet { background: transparent; color: inherit; border: 1px solid #829ab9; }
+main { padding-block: clamp(1.8rem, 5vw, 4rem); }
+.login-layout { max-width: 29rem; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.6rem, 4vw, 2.35rem); line-height: 1.25; }
+h2 { font-size: 1.08rem; }
+.page-heading { margin-bottom: 1.4rem; }
+.page-heading p, .login-panel > p { color: var(--muted); margin-top: .6rem; }
+.page-heading .ticket-id { margin-block: .7rem .35rem; }
+.conversation-controls, .conversation-picker { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; }
+.conversation-controls { margin-bottom: 1rem; }
+.conversation-picker { align-items: stretch; }
+.conversation-picker select {
+  width: 10rem;
+  max-width: 100%;
+  font: inherit;
+  padding: .55rem .75rem;
+  border: 1px solid #9eafc3;
+  border-radius: .4rem;
+  color: var(--ink);
+  background: #fff;
+}
+.panel { border: 1px solid var(--line); border-radius: .9rem; background: #fff; padding: clamp(1rem, 4vw, 1.7rem); }
+.panel + .panel { margin-top: 1rem; }
+.stack { display: grid; gap: 1rem; margin-top: 1.25rem; }
+label { display: block; font-weight: 650; }
+input, textarea, button { font: inherit; }
+input, textarea { display: block; width: 100%; margin-top: .35rem; padding: .65rem .75rem; border: 1px solid #9eafc3; border-radius: .4rem; color: var(--ink); background: #fff; }
+textarea { resize: vertical; }
+button { border: 1px solid transparent; border-radius: .4rem; color: #fff; background: var(--brand); padding: .55rem 1.15rem; cursor: pointer; font-weight: 650; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #5189ce; outline-offset: 3px; }
+.history, .ticket-list { list-style: none; padding: 0; margin-block: .85rem; }
+.history li { padding: .65rem .85rem; border-radius: .5rem; overflow-wrap: anywhere; }
+.history li + li { margin-top: .6rem; }
+.history strong { font-size: .83rem; }
+.history p, .message-body { white-space: pre-wrap; }
+.chat-panel .history { min-height: 10rem; max-height: 46vh; overflow-y: auto; display: grid; align-content: start; }
+.outgoing { justify-self: end; background: #e8f0ff; max-width: 88%; }
+.incoming, .replies li { background: #f1f5f9; max-width: 100%; }
+.error, .login-panel > .error { color: #a12738; }
+.pending, .empty { color: var(--muted); }
+.composer { padding-top: 1rem; border-top: 1px solid var(--line); }
+.composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: .7rem; margin-top: .7rem; }
+#send-status { font-size: .9rem; color: var(--muted); }
+.ticket-list { margin: 0; }
+.ticket-list li + li { border-top: 1px solid var(--line); }
+.ticket-list a { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding-block: .8rem; color: var(--ink); text-decoration: none; }
+.ticket-list a:hover strong { text-decoration: underline; }
+.ticket-list small { display: block; color: var(--muted); }
+.ticket-state { flex-shrink: 0; color: var(--brand); background: #e8f0ff; padding: .25rem .6rem; border-radius: .35rem; font-size: .85rem; }
+.assignment { display: flex; gap: 1rem 2rem; flex-wrap: wrap; margin-bottom: 0; }
+.assignment dt { color: var(--muted); font-size: .85rem; }
+.assignment dd { margin: 0; }
