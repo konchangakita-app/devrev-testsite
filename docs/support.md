@@ -69,6 +69,15 @@ python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --
 
 `conversation-preview` はプレビュー専用の環境変数から署名鍵を導出します。他のモードは既存の DB 管理の共通鍵から導出します。プレビューでは Secure Cookie を設定するため、HTTPS が必要です。
 
+## kon-jp 本番モード
+
+Vercel の Production に限り、`SUPPORT_MODE=conversation-production` で有効になります。初回は検証アカウントと検証チケットを明示的に登録し、既存のデモ招待ゲートを通ってからサポートのログインフォームを使います。
+
+- `SUPPORT_PREVIEW_ACCOUNTS` に kon-jp のユーザー DON、初期 Conversation の DON、パスワードハッシュを設定します。Rev には既存の `rev_user_ref` が必要です。`SUPPORT_PREVIEW_SESSION_KEY` は Preview と異なる32文字以上の値を使います。
+- `SUPPORT_PREVIEW_REV_AAT` は kon-jp の Rev セッション発行用です。`SUPPORT_CONVERSATION_TOKEN` には履歴を読み書きする Dev 資格情報を指定します。必要に応じて `SUPPORT_PREVIEW_REV_NEXT_AAT` に同じ主体の後継 AAT を登録します。
+- チケット一覧と詳細には `SUPPORT_TICKET_TOKEN` と `SUPPORT_TICKET_FIXTURES` を設定します。本番モードのチケット表示は明示的に登録したものに限り、サイトからのチケット作成・返信・社内メモ追加は無効です。
+- エージェントに送信するには、kon-jp の `SUPPORT_AGENT_ID`、`SUPPORT_AGENT_TOKEN`、`SUPPORT_WEBHOOK_ID`、`SUPPORT_WEBHOOK_SECRET` を設定します。Webhook の宛先は本番の `/support/webhooks/devrev` です。
+
 ## Rev認証用AATのローテーション
 
 対象はテスト組織 `kon-testtest-111` の `conversation-preview` 構成です。サーバーはAATを使ってRev本人の短命なセッショントークンを取得します。サポート画面のログインCookieとは別に管理するため、AATの切り替えに伴う再ログインは不要です。

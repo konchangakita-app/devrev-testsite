@@ -112,7 +112,7 @@ def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
         raise HTTPException(400, "Unsupported agent response")
     answer = answer[:16000]
 
-    if cfg.mode == "conversation-preview":
+    if cfg.uses_devrev_conversations:
         account = next((item for item in cfg.preview_accounts if item.id == account_id), None)
         if account is None:
             raise HTTPException(404)
@@ -137,7 +137,7 @@ def webhook_db():
 @router.post("/webhooks/devrev")
 async def webhook(request: Request, db: Session | None = Depends(webhook_db)):
     cfg = settings()
-    if not cfg.enabled or cfg.mode not in {"agent-preview", "conversation-preview"}:
+    if not cfg.enabled or not (cfg.mode == "agent-preview" or cfg.uses_devrev_conversations):
         raise HTTPException(404)
     body = bytearray()
     async for chunk in request.stream():

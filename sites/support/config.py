@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shared.settings import REPO_ROOT, is_sqlite_database
 
+KON_JP_TENANT = ["dvrv-jp-1", "devo/6M2YuzjOnn"]
+
 
 class PreviewAccount(BaseModel):
     id: str = Field(pattern=r"^[a-f0-9]{32}$")
@@ -42,7 +44,7 @@ class SupportSettings(BaseSettings):
         env_file=REPO_ROOT / ".env", env_prefix="SUPPORT_", extra="ignore"
     )
 
-    mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "ticket-local"] = "disabled"
+    mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "conversation-production", "ticket-local"] = "disabled"
     preview_accounts: list[PreviewAccount] = Field(default_factory=list)
     preview_session_key: str = ""
     conversation_token: str = ""
@@ -79,8 +81,12 @@ class SupportSettings(BaseSettings):
         return self
 
     @property
+    def uses_devrev_conversations(self) -> bool:
+        return self.mode in {"conversation-preview", "conversation-production"}
+
+    @property
     def uses_configured_accounts(self) -> bool:
-        return self.mode in {"conversation-preview", "ticket-local"}
+        return self.uses_devrev_conversations or self.mode == "ticket-local"
 
     @property
     def tickets_enabled(self) -> bool:
@@ -111,12 +117,19 @@ class SupportSettings(BaseSettings):
             return not os.environ.get("VERCEL") and is_sqlite_database()
         if self.mode == "agent-preview":
             return os.environ.get("VERCEL_ENV") != "production" and not is_sqlite_database()
-        if self.mode == "conversation-preview":
+        if self.uses_devrev_conversations:
+            production = self.mode == "conversation-production"
             return (
-                os.environ.get("VERCEL_ENV") == "preview"
+                os.environ.get("VERCEL_ENV") == ("production" if production else "preview")
                 and len(self.preview_session_key) >= 32
                 and bool(self.preview_accounts and self.conversation_token)
                 and all(account.conversation_id for account in self.preview_accounts)
+                and (not production or (
+                    bool(self.preview_rev_aat)
+                    and all(account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
+                            and (account.role != "rev" or account.rev_user_ref)
+                            for account in self.preview_accounts)
+                ))
             )
         if self.mode == "ticket-local":
             return (

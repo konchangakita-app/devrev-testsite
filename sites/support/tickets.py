@@ -12,7 +12,7 @@ from typing import Literal
 import httpx
 from fastapi import HTTPException
 
-from .config import PreviewAccount, SupportSettings
+from .config import KON_JP_TENANT, PreviewAccount, SupportSettings
 from .store import Account
 
 TicketAccount = Account | PreviewAccount
@@ -119,18 +119,22 @@ class PreviewTickets:
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
         self.notes_enabled = cfg.ticket_notes_enabled
         local_rev_replies = cfg.mode == "ticket-local" and cfg.local_rev_replies
-        preview_rev_aat = cfg.preview_rev_aat if cfg.mode == "conversation-preview" and cfg.enabled else ""
+        preview_rev_aat = cfg.preview_rev_aat if cfg.uses_devrev_conversations and cfg.enabled else ""
         self.rev_aat = cfg.local_rev_aat if local_rev_replies else select_rev_aat(
             preview_rev_aat, cfg.preview_rev_next_aat, cfg.rev_aat_switch_before_seconds,
         )
         self.rev_replies = local_rev_replies or bool(preview_rev_aat)
         self.fixtures = {}
         for pair in cfg.ticket_fixtures.split(","):
+            if not pair.strip():
+                continue
             display_id, _, object_id = pair.strip().partition("=")
             if not re.fullmatch(r"TKT-[0-9]+", display_id) or not re.fullmatch(
                 r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:ticket/[A-Za-z0-9]+", object_id
             ):
                 raise HTTPException(503, "プレビュー用チケットの設定をご確認ください。")
+            if cfg.mode == "conversation-production" and object_id.split(":")[2:4] != KON_JP_TENANT:
+                raise HTTPException(503, "本番用チケットの組織をご確認ください。")
             self.fixtures[display_id] = object_id
 
     def get(self, method: str, **params) -> dict:

@@ -160,7 +160,7 @@ def home(request: Request, account: OptionalAccount, conversation: str | None = 
 
 @app.post("/conversations", dependencies=[Depends(enabled), Depends(csrf_guard)])
 def new_conversation(account: SignedIn, submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
-    if not isinstance(account, PreviewAccount) or account.role != "rev" or settings().mode != "conversation-preview":
+    if not isinstance(account, PreviewAccount) or account.role != "rev" or not settings().uses_devrev_conversations:
         raise HTTPException(403, "会話を作成する権限がありません。")
     cfg = settings()
     author_token = None
