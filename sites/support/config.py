@@ -101,12 +101,9 @@ class SupportSettings(BaseSettings):
         return resolved_application_access_token()
 
     @property
-    def read_ticket_token(self) -> str:
-        return self.restaurant_aat if self.production_read_only else self.ticket_token
-
-    @property
     def tickets_enabled(self) -> bool:
-        return self.mode == "demo" or bool(self.read_ticket_token and self.ticket_fixtures)
+        token = self.restaurant_aat if self.production_read_only else self.ticket_token
+        return self.mode == "demo" or bool(token and self.ticket_fixtures)
 
     @property
     def ticket_creation_enabled(self) -> bool:

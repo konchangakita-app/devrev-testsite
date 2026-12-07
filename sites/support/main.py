@@ -406,7 +406,7 @@ def tickets(request: Request, account: OptionalAccount, db: Db):
     if cfg.mode == "demo":
         items = db.scalars(allowed_tickets(account).order_by(Ticket.id)).all()
     else:
-        with ticket_client(cfg.read_ticket_token) as api:
+        with ticket_client("" if cfg.production_read_only else cfg.ticket_token) as api:
             items = PreviewTickets(cfg, api).list_for(account)
     return render(request, "tickets.html", account=account, tickets=items,
                   create_enabled=cfg.ticket_creation_enabled and isinstance(account, PreviewAccount) and account.role == "rev")
@@ -421,7 +421,9 @@ def ticket_for(ticket_id: str, account: Account, db: Session) -> Ticket:
 
 def ticket_client(token: str) -> httpx.Client:
     return httpx.Client(
-        base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=5,
+        base_url="https://api.devrev.ai",
+        headers={"Authorization": f"Bearer {token}"} if token else None,
+        timeout=5,
     )
 
 
@@ -464,7 +466,7 @@ def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id:
         ticket = ticket_for(ticket_id, account, db)
         replies = visible_replies(db, ticket, account)
     else:
-        with ticket_client(cfg.read_ticket_token) as api:
+        with ticket_client("" if cfg.production_read_only else cfg.ticket_token) as api:
             ticket, replies = PreviewTickets(cfg, api).detail_for(ticket_id, account)
     return render(
         request, "ticket.html", account=account, ticket=ticket,

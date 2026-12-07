@@ -10,6 +10,7 @@ import unittest
 from datetime import datetime, timezone
 from hmac import digest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -384,6 +385,91 @@ class SupportTest(unittest.TestCase):
                 with self.assertRaises(HTTPException) as denied:
                     PreviewTickets(disabled, api).create_for(account, "件名", "本文", "c"*32)
                 self.assertEqual(denied.exception.status_code, 403)
+
+    def test_production_ticket_reads_require_a_short_lived_session_for_the_signed_in_rev(self):
+        tenant = "dvrv-jp-1:devo/6M2YuzjOnn"
+        rev_id = f"don:identity:{tenant}:revu/test"
+        public_id, internal_id = (f"don:core:{tenant}:ticket/{number}" for number in (347, 348))
+        account = {
+            "id": "a" * 32, "username": "linked-rev", "role": "rev", "devrev_user_id": rev_id,
+            "conversation_id": f"don:core:{tenant}:conversation/1",
+        }
+        member = SimpleNamespace(
+            email="linked-rev@example.test",
+            password_hash=generate_password_hash("support-demo-2026", method="pbkdf2:sha256"),
+        )
+
+        def jwt(**claims):
+            payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+            return f"header.{payload}.signature"
+
+        aat = jwt(sub=f"don:identity:{tenant}:svcacc/test")
+        rev_session = jwt(sub=rev_id, exp=int(time.time()) + 300)
+        issued = rev_session
+        public = {
+            "id": public_id, "display_id": "TKT-347", "type": "ticket", "title": "顧客公開",
+            "reported_by": [{"id": rev_id}],
+        }
+
+        def transport(request):
+            if request.url.path == "/auth-tokens.create":
+                self.assertEqual(request.headers["Authorization"], f"Bearer {aat}")
+                self.assertEqual(json.loads(request.content), {
+                    "rev_info": {"user_ref": member.email}, "expires_in_mins": 5,
+                    "requested_token_type": "urn:devrev:params:oauth:token-type:session",
+                })
+                return httpx.Response(201, json={"access_token": issued})
+            self.assertEqual(request.headers["Authorization"], f"Bearer {rev_session}")
+            if request.url.path == "/internal/works.list":
+                self.assertEqual(request.method, "POST")
+                self.assertEqual(json.loads(request.content)["reported_by"], [rev_id])
+                return httpx.Response(200, json={"works": [public]})
+            if request.url.path == "/internal/works.get":
+                self.assertEqual(request.method, "GET")
+                if request.url.params["id"] == internal_id:
+                    return httpx.Response(403)
+                self.assertEqual(request.url.params["id"], public_id)
+                return httpx.Response(200, json={"work": public})
+            self.assertEqual(request.url.path, "/internal/timeline-entries.list")
+            self.assertEqual(json.loads(request.content)["visibility"], ["external"])
+            return httpx.Response(200, json={"timeline_entries": [
+                {"type": "timeline_comment", "visibility": "external", "body": "公開の返信"},
+                {"type": "timeline_comment", "visibility": "internal", "body": "社内メモ"},
+            ]})
+
+        def client_for(token):
+            self.assertEqual(token, "")
+            return httpx.Client(base_url="https://api.devrev.ai", transport=httpx.MockTransport(transport))
+
+        with patch.dict(os.environ, {
+            "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
+            "SUPPORT_TICKET_FIXTURES": f"TKT-347={public_id},TKT-348={internal_id}",
+            "DEVREV_APPLICATION_ACCESS_TOKEN__restaurant": aat,
+        }), patch("sites.support.main.restaurant_member", return_value=member), patch(
+            "sites.support.main.ticket_client", side_effect=client_for
+        ):
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            with TestClient(preview_app, base_url="https://testserver") as client:
+                login(client, "linked-rev")
+                listing = client.get("/support/tickets")
+                self.assertEqual(listing.status_code, 200)
+                self.assertIn("TKT-347", listing.text)
+                self.assertNotIn("TKT-348", listing.text)
+                detail = client.get("/support/tickets/TKT-347")
+                self.assertEqual(detail.status_code, 200)
+                self.assertIn("公開の返信", detail.text)
+                self.assertNotIn("社内メモ", detail.text)
+                self.assertEqual(client.get("/support/tickets/TKT-348").status_code, 404)
+                for claims in (
+                    {"sub": f"don:identity:{tenant}:revu/other", "exp": int(time.time()) + 300},
+                    {"sub": rev_id},
+                    {"sub": rev_id, "exp": int(time.time()) + 3600},
+                ):
+                    with self.subTest(claims=claims):
+                        issued = jwt(**claims)
+                        self.assertEqual(client.get("/support/tickets").status_code, 502)
 
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
         self.check_ticket_reply_permissions(local=False)

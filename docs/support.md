@@ -2,7 +2,7 @@
 
 既存の FastAPI に `/support/` をマウントしています。ローカルデモでは、ログイン直後の画面で会話を開始し、「チケット」から一覧、詳細と返信に進めます。
 
-**Rev本人・グループのチケット閲覧に関する実測と未解決事項:** [調査・検証引き継ぎ](support-rev-ticket-access-investigation.md)。特に `kon-jp` のAAT／Revセッションでの公開 `works.list/get` は現時点で対象チケットを取得できておらず、以下の構成説明やテスト組織の検証を本番閲覧成功の証拠とみなさないでください。
+[調査・検証引き継ぎ](support-rev-ticket-access-investigation.md) に公開 API の検証結果を記録しています。Rev 本人セッションを使った内部 API の実装と検証は、下の「kon-jp 本番モード」を参照してください。
 
 ## ローカル起動
 
@@ -76,7 +76,8 @@ python -m uvicorn sites.support.main:preview_app --host 127.0.0.1 --port 5021 --
 Vercel の Production に限り、`SUPPORT_MODE=conversation-production` で有効になります。初回は検証アカウントと検証チケットを明示的に登録し、既存のデモ招待ゲートを通ってからサポートのログインフォームを使います。
 
 - `SUPPORT_PREVIEW_ACCOUNTS` に認可する会員の `id`、`username`、`role=rev`、kon-jp の `devrev_user_id` と閲覧対象の `conversation_id` を設定します。パスワード照合と既存メール参照はレストラン会員DBを使います。
-- 既存のレストランAATから本人の短命セッションを取得して履歴を表示します。チケットは同じAATで取得し、`SUPPORT_TICKET_FIXTURES` と本人の依頼者IDで絞ります。通常の本番セッション署名鍵からサポート専用鍵を導出します。
+- レストラン AAT から、サーバー側で有効期間 5 分の Rev 本人セッションを発行します。チケット一覧・詳細は本人セッションで `/internal/works.list` と `/internal/works.get` を読み取り、`SUPPORT_TICKET_FIXTURES` の ID と本人の依頼者 ID を照合します。詳細で DevRev が 403 または 404 を返した場合は、画面にも 404 を返します。コメントは顧客公開分だけを表示します。
+- `kon212` では、TKT-347 が一覧と詳細に表示され、社内用 TKT-348 は一覧に表示されず、直接 URL でも 404 になることを、ローカルの会員DBと実 DevRev API で確認しました。内部 API を独自サイトから利用する場合の製品上のサポート範囲は未確認です。
 - 本番の初回公開は閲覧専用です。会話作成・チャット送信・チケットへの書き込みは無効です。
 
 ## Rev認証用AATのローテーション

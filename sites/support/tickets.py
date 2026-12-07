@@ -19,7 +19,7 @@ TicketAccount = Account | PreviewAccount
 REV_REPLY_REFERENCE = "kon-support-reply/rev/"
 REV_REPLY_PREFIX = "【依頼者（Rev）からの返信・サポートサイト経由】\n"
 REV_REPLY_LABEL = "kon-support-source-rev"
-
+REV_READ_SESSION_MINUTES = 5
 
 
 @dataclass(frozen=True)
@@ -114,6 +114,7 @@ def project(work: dict, account: TicketAccount, *, reply_allowed: bool = False) 
 class PreviewTickets:
     def __init__(self, cfg: SupportSettings, api: httpx.Client):
         self.api = api
+        self.production_read_only = cfg.production_read_only
         self.create_part = cfg.preview_ticket_create_part if cfg.ticket_creation_enabled else ""
         self.create_owner = cfg.preview_ticket_create_owner if cfg.ticket_creation_enabled else ""
         self.reply_fixture = cfg.ticket_reply_fixture if cfg.ticket_replies_enabled else ""
@@ -137,22 +138,35 @@ class PreviewTickets:
                 raise HTTPException(503, "本番用チケットの組織をご確認ください。")
             self.fixtures[display_id] = object_id
 
-    def get(self, method: str, **params) -> dict:
+    def read(self, method: str, *, rev_token: str = "", payload: dict | None = None, **params) -> dict:
         try:
-            response = self.api.get(f"/{method}", params=params)
+            auth = {"headers": {"Authorization": f"Bearer {rev_token}"}} if rev_token else {}
+            if payload is None:
+                response = self.api.get(f"/{method}", params=params, **auth)
+            else:
+                response = self.api.post(f"/{method}", json=payload, **auth)
             response.raise_for_status()
-            return response.json()
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError("Invalid DevRev response")
+            return data
         except httpx.HTTPStatusError as exc:
-            if method == "works.get" and exc.response.status_code in {403, 404}:
+            if method in {"works.get", "internal/works.get"} and exc.response.status_code in {403, 404}:
                 raise HTTPException(404, "チケットが見つかりません。") from None
             raise HTTPException(502, "チケットの取得に失敗しました。") from None
         except (httpx.RequestError, ValueError):
             raise HTTPException(502, "チケットの取得に失敗しました。") from None
 
-    def pages(self, method: str, field: str, **params) -> Iterator[dict]:
+    def pages(self, method: str, field: str, *, rev_token: str = "", **params) -> Iterator[dict]:
         cursor = None
         for _ in range(5):
-            data = self.get(method, limit=100, **params, **({"cursor": cursor} if cursor else {}))
+            query = {"limit": 100, **params}
+            if cursor:
+                query["cursor"] = cursor
+            if rev_token:
+                data = self.read(method, rev_token=rev_token, payload=query)
+            else:
+                data = self.read(method, **query)
             items = data.get(field)
             if not isinstance(items, list):
                 raise HTTPException(502, "チケットの取得に失敗しました。")
@@ -223,6 +237,15 @@ class PreviewTickets:
         return display_id
 
     def list_for(self, account: TicketAccount) -> list[PreviewTicket]:
+        if self.production_read_only:
+            rev_token = self.rev_session(account)
+            return [
+                project(work, account)
+                for work in self.pages("internal/works.list", "works", rev_token=rev_token,
+                                       type=["ticket"], reported_by=[account.devrev_user_id])
+                if self.rev_work_matches(work, work.get("display_id"), account)
+            ]
+
         team = self.team_for(account)
         filters = [{"reported_by": account.devrev_user_id}] if account.role == "rev" else [
             {"owned_by": account.devrev_user_id}
@@ -241,11 +264,35 @@ class PreviewTickets:
                     result[display_id] = project(work, account)
         return list(result.values())
 
-    def work_for(self, display_id: str, account: TicketAccount) -> dict:
+    def rev_work_matches(self, work: dict, display_id: str | None, account: TicketAccount) -> bool:
+        visibility = work.get("visibility")
+        # DevRev scopes this response to the verified Rev session and can omit visibility.
+        customer_visible = "visibility" not in work or (
+            isinstance(visibility, dict) and visibility.get("label") == "external"
+        )
+        return (
+            account.role == "rev"
+            and display_id in self.fixtures
+            and work.get("id") == self.fixtures[display_id]
+            and work.get("display_id") == display_id
+            and work.get("type") == "ticket"
+            and account.devrev_user_id in refs(work.get("reported_by"))
+            and customer_visible
+        )
+
+    def work_for(self, display_id: str, account: TicketAccount, *, rev_token: str = "") -> dict:
         object_id = self.fixtures.get(display_id)
+        if self.production_read_only:
+            if not object_id or not rev_token:
+                raise HTTPException(404, "チケットが見つかりません。")
+            work = self.read("internal/works.get", id=object_id, rev_token=rev_token).get("work") or {}
+            if not self.rev_work_matches(work, display_id, account):
+                raise HTTPException(404, "チケットが見つかりません。")
+            return work
+
         if not object_id and not (self.create_part and account.role == "rev" and re.fullmatch(r"TKT-[0-9]+", display_id)):
             raise HTTPException(404, "チケットが見つかりません。")
-        work = self.get("works.get", id=object_id or display_id).get("work") or {}
+        work = self.read("works.get", id=object_id or display_id).get("work") or {}
         selected = work.get("id") == object_id if object_id else self.created_for(work, account)
         if (
             not selected or work.get("display_id") != display_id
@@ -295,19 +342,25 @@ class PreviewTickets:
         return PreviewComment(author="サポート", body=body, visibility=entry["visibility"])
 
     def detail_for(self, display_id: str, account: TicketAccount) -> tuple[PreviewTicket, list[PreviewComment]]:
-        work = self.work_for(display_id, account)
+        if self.production_read_only and display_id not in self.fixtures:
+            raise HTTPException(404, "チケットが見つかりません。")
+        rev_token = self.rev_session(account) if self.production_read_only else ""
+        work = self.work_for(display_id, account, rev_token=rev_token)
         visibility = ["external", "internal"] if account.role == "dev" else ["external"]
+        timeline = "internal/timeline-entries.list" if rev_token else "timeline-entries.list"
         reporters = refs(work.get("reported_by"))
         replies = [
             self.comment(entry, reporters)
-            for entry in self.pages("timeline-entries.list", "timeline_entries",
+            for entry in self.pages(timeline, "timeline_entries", rev_token=rev_token,
                                     object=work["id"], visibility=visibility)
             if entry.get("type") == "timeline_comment"
             and entry.get("visibility") in visibility and isinstance(entry.get("body"), str)
         ]
         return project(work, account, reply_allowed=self.can_reply(work, account)), replies
 
-    def rev_session(self, account: PreviewAccount) -> str:
+    def rev_session(self, account: TicketAccount) -> str:
+        if not isinstance(account, PreviewAccount) or account.role != "rev":
+            raise HTTPException(403, "Revユーザーとしてログインしてください。")
         expected = account.devrev_user_id.split(":")
         aat_subject = token_subject(self.rev_aat).split(":")
         if (
@@ -316,18 +369,28 @@ class PreviewTickets:
         ):
             raise HTTPException(503, "Rev認証の設定をご確認ください。")
 
+        request = {"rev_info": {"user_ref": account.rev_user_ref}}
+        if self.production_read_only:
+            request["expires_in_mins"] = REV_READ_SESSION_MINUTES
+            request["requested_token_type"] = "urn:devrev:params:oauth:token-type:session"
+
         try:
             response = self.api.post(
                 "/auth-tokens.create",
                 headers={"Authorization": f"Bearer {self.rev_aat}"},
-                json={"rev_info": {"user_ref": account.rev_user_ref}},
+                json=request,
             )
             response.raise_for_status()
-            token = response.json().get("access_token")
+            data = response.json()
+            token = data.get("access_token") if isinstance(data, dict) else None
         except (httpx.HTTPError, ValueError):
             raise HTTPException(502, "DevRevのRev認証に失敗しました。") from None
         if not isinstance(token, str) or not matches_rev_subject(token_subject(token), account.devrev_user_id):
-            raise HTTPException(502, "DevRevで返信者本人を確認できませんでした。")
+            raise HTTPException(502, "DevRevでRevユーザー本人を確認できませんでした。")
+        if self.production_read_only:
+            expiration = token_claims(token).get("exp")
+            if type(expiration) is not int or not 0 < expiration - time() <= REV_READ_SESSION_MINUTES * 60 + 30:
+                raise HTTPException(502, "DevRevのRevセッションの有効期限を確認できませんでした。")
         return token
 
     def reply_to(
