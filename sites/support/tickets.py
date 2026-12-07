@@ -1,4 +1,4 @@
-"""DevRev ticket access restricted to explicitly selected preview fixtures."""
+"""Ticket access for signed-in Rev users and explicitly selected preview fixtures."""
 
 import base64
 import binascii
@@ -7,12 +7,13 @@ import re
 from time import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import count
 from typing import Literal
 
 import httpx
 from fastapi import HTTPException
 
-from .config import KON_JP_TENANT, PreviewAccount, SupportSettings
+from .config import PreviewAccount, SupportSettings
 from .store import Account
 
 TicketAccount = Account | PreviewAccount
@@ -20,6 +21,7 @@ REV_REPLY_REFERENCE = "kon-support-reply/rev/"
 REV_REPLY_PREFIX = "【依頼者（Rev）からの返信・サポートサイト経由】\n"
 REV_REPLY_LABEL = "kon-support-source-rev"
 REV_READ_SESSION_MINUTES = 5
+TICKET_DISPLAY_ID = re.compile(r"TKT-[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -126,16 +128,15 @@ class PreviewTickets:
         )
         self.rev_replies = local_rev_replies or bool(preview_rev_aat)
         self.fixtures = {}
-        for pair in cfg.ticket_fixtures.split(","):
+        fixture_pairs = () if self.production_read_only else cfg.ticket_fixtures.split(",")
+        for pair in fixture_pairs:
             if not pair.strip():
                 continue
             display_id, _, object_id = pair.strip().partition("=")
-            if not re.fullmatch(r"TKT-[0-9]+", display_id) or not re.fullmatch(
+            if not TICKET_DISPLAY_ID.fullmatch(display_id) or not re.fullmatch(
                 r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:ticket/[A-Za-z0-9]+", object_id
             ):
                 raise HTTPException(503, "プレビュー用チケットの設定をご確認ください。")
-            if cfg.mode == "conversation-production" and object_id.split(":")[2:4] != KON_JP_TENANT:
-                raise HTTPException(503, "本番用チケットの組織をご確認ください。")
             self.fixtures[display_id] = object_id
 
     def read(self, method: str, *, rev_token: str = "", payload: dict | None = None, **params) -> dict:
@@ -157,9 +158,13 @@ class PreviewTickets:
         except (httpx.RequestError, ValueError):
             raise HTTPException(502, "チケットの取得に失敗しました。") from None
 
-    def pages(self, method: str, field: str, *, rev_token: str = "", **params) -> Iterator[dict]:
+    def pages(
+        self, method: str, field: str, *, rev_token: str = "", page_limit: int | None = 5, **params,
+    ) -> Iterator[dict]:
         cursor = None
-        for _ in range(5):
+        seen_cursors: set[str] = set()
+        page_numbers = count() if page_limit is None else range(page_limit)
+        for _ in page_numbers:
             query = {"limit": 100, **params}
             if cursor:
                 query["cursor"] = cursor
@@ -168,12 +173,17 @@ class PreviewTickets:
             else:
                 data = self.read(method, **query)
             items = data.get(field)
-            if not isinstance(items, list):
+            if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                 raise HTTPException(502, "チケットの取得に失敗しました。")
             yield from items
             next_cursor = data.get("next_cursor")
-            if not next_cursor or next_cursor == cursor:
+            if not next_cursor:
                 return
+            if not isinstance(next_cursor, str) or next_cursor in seen_cursors:
+                if page_limit is None:
+                    raise HTTPException(502, "チケット一覧を最後まで取得できませんでした。")
+                return
+            seen_cursors.add(next_cursor)
             cursor = next_cursor
 
     def team_for(self, account: TicketAccount) -> str | None:
@@ -232,19 +242,23 @@ class PreviewTickets:
             except (httpx.RequestError, ValueError):
                 raise HTTPException(502, "作成結果を取得できませんでした。チケット一覧をご確認ください。") from None
         display_id = work.get("display_id")
-        if not self.created_for(work, account) or not isinstance(display_id, str) or not re.fullmatch(r"TKT-[0-9]+", display_id) or not permitted(work, account, None):
+        if not self.created_for(work, account) or not isinstance(display_id, str) or not TICKET_DISPLAY_ID.fullmatch(display_id) or not permitted(work, account, None):
             raise HTTPException(502, "作成したチケットの依頼者と公開範囲を確認できませんでした。")
         return display_id
 
     def list_for(self, account: TicketAccount) -> list[PreviewTicket]:
         if self.production_read_only:
             rev_token = self.rev_session(account)
-            return [
-                project(work, account)
-                for work in self.pages("internal/works.list", "works", rev_token=rev_token,
-                                       type=["ticket"], reported_by=[account.devrev_user_id])
+            items = self.pages(
+                "internal/works.list", "works", rev_token=rev_token, page_limit=None,
+                type=["ticket"], reported_by=[account.devrev_user_id],
+            )
+            result = {
+                work["display_id"]: project(work, account)
+                for work in items
                 if self.rev_work_matches(work, work.get("display_id"), account)
-            ]
+            }
+            return list(result.values())
 
         team = self.team_for(account)
         filters = [{"reported_by": account.devrev_user_id}] if account.role == "rev" else [
@@ -264,16 +278,21 @@ class PreviewTickets:
                     result[display_id] = project(work, account)
         return list(result.values())
 
-    def rev_work_matches(self, work: dict, display_id: str | None, account: TicketAccount) -> bool:
+    @staticmethod
+    def rev_work_matches(work: dict, display_id: str | None, account: TicketAccount) -> bool:
         visibility = work.get("visibility")
         # DevRev scopes this response to the verified Rev session and can omit visibility.
         customer_visible = "visibility" not in work or (
             isinstance(visibility, dict) and visibility.get("label") == "external"
         )
+        object_id = work.get("id")
+        tenant = ":".join(account.devrev_user_id.split(":")[2:4])
         return (
             account.role == "rev"
-            and display_id in self.fixtures
-            and work.get("id") == self.fixtures[display_id]
+            and isinstance(display_id, str)
+            and bool(TICKET_DISPLAY_ID.fullmatch(display_id))
+            and isinstance(object_id, str)
+            and bool(re.fullmatch(rf"don:core:{re.escape(tenant)}:ticket/[A-Za-z0-9]+", object_id))
             and work.get("display_id") == display_id
             and work.get("type") == "ticket"
             and account.devrev_user_id in refs(work.get("reported_by"))
@@ -281,16 +300,16 @@ class PreviewTickets:
         )
 
     def work_for(self, display_id: str, account: TicketAccount, *, rev_token: str = "") -> dict:
-        object_id = self.fixtures.get(display_id)
         if self.production_read_only:
-            if not object_id or not rev_token:
+            if not rev_token:
                 raise HTTPException(404, "チケットが見つかりません。")
-            work = self.read("internal/works.get", id=object_id, rev_token=rev_token).get("work") or {}
-            if not self.rev_work_matches(work, display_id, account):
+            work = self.read("internal/works.get", id=display_id, rev_token=rev_token).get("work")
+            if not isinstance(work, dict) or not self.rev_work_matches(work, display_id, account):
                 raise HTTPException(404, "チケットが見つかりません。")
             return work
 
-        if not object_id and not (self.create_part and account.role == "rev" and re.fullmatch(r"TKT-[0-9]+", display_id)):
+        object_id = self.fixtures.get(display_id)
+        if not object_id and not (self.create_part and account.role == "rev" and TICKET_DISPLAY_ID.fullmatch(display_id)):
             raise HTTPException(404, "チケットが見つかりません。")
         work = self.read("works.get", id=object_id or display_id).get("work") or {}
         selected = work.get("id") == object_id if object_id else self.created_for(work, account)
@@ -342,7 +361,7 @@ class PreviewTickets:
         return PreviewComment(author="サポート", body=body, visibility=entry["visibility"])
 
     def detail_for(self, display_id: str, account: TicketAccount) -> tuple[PreviewTicket, list[PreviewComment]]:
-        if self.production_read_only and display_id not in self.fixtures:
+        if self.production_read_only and not TICKET_DISPLAY_ID.fullmatch(display_id):
             raise HTTPException(404, "チケットが見つかりません。")
         rev_token = self.rev_session(account) if self.production_read_only else ""
         work = self.work_for(display_id, account, rev_token=rev_token)

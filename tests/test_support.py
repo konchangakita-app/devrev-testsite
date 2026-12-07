@@ -389,7 +389,7 @@ class SupportTest(unittest.TestCase):
     def test_production_ticket_reads_require_a_short_lived_session_for_the_signed_in_rev(self):
         tenant = "dvrv-jp-1:devo/6M2YuzjOnn"
         rev_id = f"don:identity:{tenant}:revu/test"
-        public_id, internal_id = (f"don:core:{tenant}:ticket/{number}" for number in (347, 348))
+        public_id = f"don:core:{tenant}:ticket/347"
         account = {
             "id": "a" * 32, "username": "linked-rev", "role": "rev", "devrev_user_id": rev_id,
             "conversation_id": f"don:core:{tenant}:conversation/1",
@@ -410,6 +410,22 @@ class SupportTest(unittest.TestCase):
             "id": public_id, "display_id": "TKT-347", "type": "ticket", "title": "顧客公開",
             "reported_by": [{"id": rev_id}],
         }
+        later = {**public, "id": f"don:core:{tenant}:ticket/legacy", "display_id": "TKT-400"}
+        rejected = {
+            "TKT-329": {
+                **public, "id": f"don:core:{tenant}:ticket/329", "display_id": "TKT-329",
+                "reported_by": [{"id": f"don:identity:{tenant}:revu/other"}],
+            },
+            "TKT-349": {
+                **public, "id": f"don:core:{tenant}:ticket/349", "display_id": "TKT-349",
+                "visibility": {"label": "internal"},
+            },
+            "TKT-350": {
+                **public, "id": "don:core:dvrv-jp-1:devo/other:ticket/350", "display_id": "TKT-350",
+            },
+        }
+        seen_pages = []
+        repeat_cursor = False
 
         def transport(request):
             if request.url.path == "/auth-tokens.create":
@@ -422,14 +438,24 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(request.headers["Authorization"], f"Bearer {rev_session}")
             if request.url.path == "/internal/works.list":
                 self.assertEqual(request.method, "POST")
-                self.assertEqual(json.loads(request.content)["reported_by"], [rev_id])
-                return httpx.Response(200, json={"works": [public]})
+                payload = json.loads(request.content)
+                self.assertEqual(payload["reported_by"], [rev_id])
+                self.assertEqual(payload["type"], ["ticket"])
+                page = int(payload.get("cursor", "0"))
+                seen_pages.append(page)
+                if page == 0:
+                    return httpx.Response(200, json={"works": [public, *rejected.values()], "next_cursor": "1"})
+                if page < 6:
+                    next_cursor = "1" if repeat_cursor else str(page + 1)
+                    return httpx.Response(200, json={"works": [], "next_cursor": next_cursor})
+                return httpx.Response(200, json={"works": [later]})
             if request.url.path == "/internal/works.get":
                 self.assertEqual(request.method, "GET")
-                if request.url.params["id"] == internal_id:
+                requested = request.url.params["id"]
+                if requested == "TKT-348":
                     return httpx.Response(403)
-                self.assertEqual(request.url.params["id"], public_id)
-                return httpx.Response(200, json={"work": public})
+                work = {"TKT-347": public, "TKT-400": later, **rejected}[requested]
+                return httpx.Response(200, json={"work": work})
             self.assertEqual(request.url.path, "/internal/timeline-entries.list")
             self.assertEqual(json.loads(request.content)["visibility"], ["external"])
             return httpx.Response(200, json={"timeline_entries": [
@@ -444,7 +470,7 @@ class SupportTest(unittest.TestCase):
         with patch.dict(os.environ, {
             "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
-            "SUPPORT_TICKET_FIXTURES": f"TKT-347={public_id},TKT-348={internal_id}",
+            "SUPPORT_TICKET_FIXTURES": "",
             "DEVREV_APPLICATION_ACCESS_TOKEN__restaurant": aat,
         }), patch("sites.support.main.restaurant_member", return_value=member), patch(
             "sites.support.main.ticket_client", side_effect=client_for
@@ -456,12 +482,20 @@ class SupportTest(unittest.TestCase):
                 listing = client.get("/support/tickets")
                 self.assertEqual(listing.status_code, 200)
                 self.assertIn("TKT-347", listing.text)
-                self.assertNotIn("TKT-348", listing.text)
+                self.assertIn("TKT-400", listing.text)
+                self.assertEqual(seen_pages, list(range(7)))
+                for hidden in ("TKT-348", *rejected):
+                    self.assertNotIn(hidden, listing.text)
+                    self.assertEqual(client.get(f"/support/tickets/{hidden}").status_code, 404)
+                self.assertEqual(client.get("/support/tickets/not-a-ticket").status_code, 404)
                 detail = client.get("/support/tickets/TKT-347")
                 self.assertEqual(detail.status_code, 200)
                 self.assertIn("公開の返信", detail.text)
                 self.assertNotIn("社内メモ", detail.text)
-                self.assertEqual(client.get("/support/tickets/TKT-348").status_code, 404)
+                self.assertEqual(client.get("/support/tickets/TKT-400").status_code, 200)
+                repeat_cursor = True
+                self.assertEqual(client.get("/support/tickets").status_code, 502)
+                repeat_cursor = False
                 for claims in (
                     {"sub": f"don:identity:{tenant}:revu/other", "exp": int(time.time()) + 300},
                     {"sub": rev_id},

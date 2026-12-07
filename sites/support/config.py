@@ -102,8 +102,9 @@ class SupportSettings(BaseSettings):
 
     @property
     def tickets_enabled(self) -> bool:
-        token = self.restaurant_aat if self.production_read_only else self.ticket_token
-        return self.mode == "demo" or bool(token and self.ticket_fixtures)
+        if self.production_read_only:
+            return bool(self.restaurant_aat)
+        return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
 
     @property
     def ticket_creation_enabled(self) -> bool:
