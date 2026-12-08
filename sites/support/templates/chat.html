@@ -5,6 +5,25 @@
   <h1>サポートとの会話</h1>
   {% if demo %}<p>ローカルデモではメッセージにテスト用の返答が届きます。</p>{% endif %}
 </div>
+{% if portal_url %}
+<section class="panel portal-workspaces" aria-labelledby="portal-heading">
+  <h2 id="portal-heading">DevRev顧客ポータル</h2>
+  {% if workspaces %}
+  <form method="get" action="/support/">
+    <label for="portal-workspace">チケットのワークスペース</label>
+    <div class="conversation-picker">
+      <select id="portal-workspace" name="portal_workspace">
+        {% for workspace in workspaces %}
+        <option value="{{ workspace.id }}">{% if workspace.account_name %}{{ workspace.account_name }} / {% endif %}{{ workspace.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">チケットを開く</button>
+    </div>
+  </form>
+  {% endif %}
+  <p><a href="{{ portal_url }}">顧客ポータルを開く</a></p>
+</section>
+{% endif %}
 {% if conversations %}
 <div class="conversation-controls">
   <form method="get" action="/support/">

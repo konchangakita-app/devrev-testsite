@@ -44,6 +44,9 @@ h2 { font-size: 1.08rem; }
 }
 .panel { border: 1px solid var(--line); border-radius: .9rem; background: #fff; padding: clamp(1rem, 4vw, 1.7rem); }
 .panel + .panel { margin-top: 1rem; }
+.portal-workspaces { margin-bottom: 1rem; }
+.portal-workspaces select { width: min(22rem, 100%); }
+.portal-workspaces p { margin-top: .5rem; }
 .stack { display: grid; gap: 1rem; margin-top: 1.25rem; }
 label { display: block; font-weight: 650; }
 input, textarea, button { font: inherit; }

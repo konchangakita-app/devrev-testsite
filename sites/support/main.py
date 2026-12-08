@@ -26,6 +26,7 @@ from shared.database import get_db
 from .agent import FAILURE, execute, matches, router as agent_router
 from .config import PreviewAccount, settings
 from .conversations import ConversationHistory
+from .portal import CUSTOMER_PORTAL, load_portal_workspaces
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
 from .tickets import PreviewTickets, token_subject
@@ -159,22 +160,37 @@ def csrf_guard(request: Request, csrf: Annotated[str, Form(max_length=128)]) -> 
 
 
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request, account: OptionalAccount, conversation: str | None = None):
-    if account and settings().mode == "ticket-local":
+def home(
+    request: Request, account: OptionalAccount, conversation: str | None = None,
+    portal_workspace: str | None = None,
+):
+    cfg = settings()
+    if account and cfg.mode == "ticket-local":
         return RedirectResponse("/support/tickets", status_code=303)
     sessions = []
     selected = None
+    portal_url = None
+    workspaces = []
     if isinstance(account, PreviewAccount):
-        if settings().production_read_only:
+        if cfg.production_read_only:
             sessions = [account.conversation_id]
+            if account.role == "rev":
+                portal_url = f"{CUSTOMER_PORTAL}/directories"
+                workspaces = load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
         else:
-            with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
+            with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
                 sessions = history.sessions(account)
         selected = conversation or sessions[0]
         if selected not in sessions:
             raise HTTPException(404, "会話が見つかりません。")
+    if portal_workspace is not None:
+        destination = next((workspace.url for workspace in workspaces if workspace.id == portal_workspace), None)
+        if destination is None:
+            raise HTTPException(404, "ワークスペースが見つかりません。")
+        return RedirectResponse(destination, status_code=303)
     return render(request, "chat.html" if account else "login.html", account=account,
-                  conversations=sessions, selected_conversation=selected, new_conversation_submission=uuid4().hex)
+                  conversations=sessions, selected_conversation=selected, new_conversation_submission=uuid4().hex,
+                  portal_url=portal_url, workspaces=workspaces)
 
 
 @app.post("/conversations", dependencies=[Depends(enabled), Depends(csrf_guard)])

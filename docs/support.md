@@ -78,6 +78,7 @@ Vercel の Production に限り、`SUPPORT_MODE=conversation-production` で有�
 - `SUPPORT_PREVIEW_ACCOUNTS` に認可する会員の `id`、`username`、`role=rev`、kon-jp の `devrev_user_id` と閲覧対象の `conversation_id` を設定します。パスワード照合と既存メール参照はレストラン会員DBを使います。
 - レストラン AAT から、サーバー側で有効期間 5 分の Rev 本人セッションを発行します。チケット一覧は `/internal/works.list` で本人が依頼者の顧客公開チケットを全ページ取得します。チケット ID ごとの設定は不要です。
 - 詳細も同じ認証方式で `/internal/works.get` を呼び出し、対象の ID、組織、チケット種別、依頼者を照合します。別会員のチケットや社内チケットには 404 を返します。コメントは顧客公開分だけを表示します。
+- `SUPPORT_PORTAL_DIRECTORY_TOKEN` に、kon-jp の `rev-users.associations.list`、`rev-orgs.get`、`rev-orgs.list` を読み取れる資格情報をサーバー側で設定すると、`/support/` に本人の所属アカウント・ワークスペースが表示されます。候補の手動登録は不要です。トークン未設定や取得失敗の場合は、DevRev顧客ポータルのトップへのリンクを表示します。
 - 本番の初回公開は閲覧専用です。会話作成・チャット送信・チケットへの書き込みは無効です。
 
 ## Rev認証用AATのローテーション

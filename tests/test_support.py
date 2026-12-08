@@ -505,6 +505,91 @@ class SupportTest(unittest.TestCase):
                         issued = jwt(**claims)
                         self.assertEqual(client.get("/support/tickets").status_code, 502)
 
+    def test_production_portal_links_follow_the_signed_in_rev_identity(self):
+        tenant = "dvrv-jp-1:devo/6M2YuzjOnn"
+        account_a = {"type": "account", "id": f"don:identity:{tenant}:account/a", "display_name": "Account A"}
+        account_b = {"type": "account", "id": f"don:identity:{tenant}:account/b", "display_name": "Account B"}
+
+        def workspace(ref, name, account):
+            return {
+                "type": "rev_org", "id": f"don:identity:{tenant}:revo/{ref}",
+                "display_id": f"REV-{ref}", "display_name": name, "account": account,
+            }
+
+        work1 = workspace("One", "work1", account_a)
+        work2 = workspace("Two", "work2", account_a)
+        new = workspace("New", "新しいワークスペース", account_a)
+        default = {**workspace("Default", "Account B - Default Workspace", account_b), "external_ref": account_b["id"]}
+        cases = (
+            ("kon111", "first", [account_a, account_b, work1, work2], (work1, work2, default)),
+            ("kon212", "second", [account_a, work1], (work1,)),
+            ("new-member", "new", [account_a, new], (new,)),
+            ("other-member", "other", [], ()),
+        )
+        accounts = [
+            {
+                "id": str(index) * 32, "username": username, "role": "rev",
+                "devrev_user_id": f"don:identity:{tenant}:revu/{rev_id}",
+                "conversation_id": f"don:core:{tenant}:conversation/{index}",
+            }
+            for index, (username, rev_id, _, _) in enumerate(cases, 1)
+        ]
+        member = SimpleNamespace(
+            email="test@example.com", password_hash=generate_password_hash("support-demo-2026"),
+        )
+        directory = {account["devrev_user_id"]: case[2] for account, case in zip(accounts, cases)}
+        workspace_objects = {item["id"]: item for item in (work1, work2, new)}
+
+        def lookup(request):
+            self.assertEqual(request.headers["Authorization"], "Bearer directory-read-token")
+            if request.url.path == "/rev-users.associations.list":
+                associations = directory[request.url.params["rev_user_id"]]
+                items = associations[1:] if request.url.params.get("cursor") else associations[:1]
+                data = {"associations": [{"associated_to": item} for item in items]}
+                if len(associations) > 1 and not request.url.params.get("cursor"):
+                    data["next_cursor"] = "more"
+                return httpx.Response(200, json=data)
+            if request.url.path == "/rev-orgs.get":
+                return httpx.Response(200, json={"rev_org": workspace_objects[request.url.params["id"]]})
+            self.assertEqual(request.url.path, "/rev-orgs.list")
+            self.assertEqual(request.url.params.get("account"), account_b["id"])
+            self.assertEqual(request.url.params.get("external_ref"), account_b["id"])
+            return httpx.Response(200, json={"rev_orgs": [default, work1]})
+
+        http_client = httpx.Client
+        with patch.dict(os.environ, {
+            "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts),
+            "DEVREV_APPLICATION_ACCESS_TOKEN__restaurant": "test-aat",
+            "SUPPORT_PORTAL_DIRECTORY_TOKEN": "directory-read-token",
+        }), patch("sites.support.main.restaurant_member", return_value=member), patch(
+            "sites.support.portal.httpx.Client",
+            side_effect=lambda **kwargs: http_client(transport=httpx.MockTransport(lookup), **kwargs),
+        ):
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            for username, _, _, workspaces in cases:
+                with self.subTest(username=username), TestClient(preview_app, base_url="https://testserver") as client:
+                    self.assertNotIn("https://support.devrev.ai/", client.get("/support/").text)
+                    login(client, username)
+                    page = client.get("/support/")
+                    self.assertEqual(page.status_code, 200)
+                    self.assertIn('href="https://support.devrev.ai/en-US/kon-jp/directories"', page.text)
+                    self.assertNotIn("directory-read-token", page.text)
+                    for item in (work1, work2, new, default):
+                        display_id = item["display_id"]
+                        label = f'{item["account"]["display_name"]} / {item["display_name"]}'
+                        self.assertEqual(f'<option value="{display_id}">{label}</option>' in page.text, item in workspaces)
+                        destination = client.get("/support/", params={"portal_workspace": display_id}, follow_redirects=False)
+                        self.assertEqual(destination.status_code, 303 if item in workspaces else 404)
+                        if item in workspaces:
+                            self.assertEqual(destination.headers["location"],
+                                             f"https://support.devrev.ai/en-US/kon-jp/{display_id.lower()}/tickets")
+                    # A newly linked workspace is visible on the next page load, without a deployment.
+                    if username == "new-member":
+                        directory[f"don:identity:{tenant}:revu/new"].append(work2)
+                        self.assertIn('value="REV-Two">Account A / work2', client.get("/support/").text)
+
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
         self.check_ticket_reply_permissions(local=False)
 

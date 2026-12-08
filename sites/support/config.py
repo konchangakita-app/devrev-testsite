@@ -3,7 +3,7 @@ import re
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -48,6 +48,7 @@ class SupportSettings(BaseSettings):
     preview_accounts: list[PreviewAccount] = Field(default_factory=list)
     preview_session_key: str = ""
     conversation_token: str = ""
+    portal_directory_token: SecretStr = SecretStr("")
     ticket_token: str = ""
     ticket_fixtures: str = ""
     preview_ticket_create_part: str = Field(
