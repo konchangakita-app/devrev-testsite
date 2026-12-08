@@ -570,12 +570,18 @@ class SupportTest(unittest.TestCase):
             self.addCleanup(settings.cache_clear)
             for username, _, _, workspaces in cases:
                 with self.subTest(username=username), TestClient(preview_app, base_url="https://testserver") as client:
-                    self.assertNotIn("https://support.devrev.ai/", client.get("/support/").text)
+                    signed_out = client.get("/support/")
+                    self.assertNotIn("https://support.devrev.ai/", signed_out.text)
+                    self.assertNotIn("https://support.devrev.ai/", signed_out.headers["content-security-policy"])
                     login(client, username)
                     page = client.get("/support/")
                     self.assertEqual(page.status_code, 200)
                     self.assertIn('href="https://support.devrev.ai/en-US/kon-jp/directories"', page.text)
                     self.assertNotIn("directory-read-token", page.text)
+                    self.assertEqual(
+                        "form-action 'self' https://support.devrev.ai/en-US/kon-jp/" in page.headers["content-security-policy"],
+                        bool(workspaces),
+                    )
                     for item in (work1, work2, new, default):
                         display_id = item["display_id"]
                         label = f'{item["account"]["display_name"]} / {item["display_name"]}'

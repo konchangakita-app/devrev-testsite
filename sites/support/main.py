@@ -87,8 +87,11 @@ async def prevent_caching(request: Request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    form_action = "form-action 'self'"
+    if getattr(request.state, "has_portal_workspace_picker", False):
+        form_action += f" {CUSTOMER_PORTAL}/"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        f"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; {form_action}"
     )
     return response
 
@@ -188,6 +191,7 @@ def home(
         if destination is None:
             raise HTTPException(404, "ワークスペースが見つかりません。")
         return RedirectResponse(destination, status_code=303)
+    request.state.has_portal_workspace_picker = bool(workspaces)
     return render(request, "chat.html" if account else "login.html", account=account,
                   conversations=sessions, selected_conversation=selected, new_conversation_submission=uuid4().hex,
                   portal_url=portal_url, workspaces=workspaces)
