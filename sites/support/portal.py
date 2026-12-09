@@ -12,6 +12,7 @@ WORKSPACE_DISPLAY_ID = re.compile(r"REV-[A-Za-z0-9_-]+")
 @dataclass(frozen=True)
 class PortalWorkspace:
     id: str
+    devrev_id: str
     name: str
     account_name: str
 
@@ -75,7 +76,7 @@ def portal_workspaces(api: httpx.Client, rev_user_id: str) -> list[PortalWorkspa
         if not workspace["id"].startswith(f"{tenant}:revo/") or not WORKSPACE_DISPLAY_ID.fullmatch(display_id):
             continue
         account_name = (workspace.get("account") or {}).get("display_name", "")
-        choices[display_id] = PortalWorkspace(display_id, workspace["display_name"], account_name)
+        choices[display_id] = PortalWorkspace(display_id, workspace["id"], workspace["display_name"], account_name)
     return sorted(choices.values(), key=lambda workspace: (workspace.account_name.casefold(), workspace.name.casefold()))
 
 

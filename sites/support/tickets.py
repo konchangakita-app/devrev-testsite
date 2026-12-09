@@ -246,17 +246,23 @@ class PreviewTickets:
             raise HTTPException(502, "作成したチケットの依頼者と公開範囲を確認できませんでした。")
         return display_id
 
-    def list_for(self, account: TicketAccount) -> list[PreviewTicket]:
+    def list_for(self, account: TicketAccount, *, workspace_id: str | None = None) -> list[PreviewTicket]:
         if self.production_read_only:
-            rev_token = self.rev_session(account)
-            items = self.pages(
-                "internal/works.list", "works", rev_token=rev_token, page_limit=None,
-                type=["ticket"], reported_by=[account.devrev_user_id],
-            )
+            if workspace_id:
+                items = self.pages(
+                    "works.list", "works", page_limit=None, type="ticket", reported_by=account.devrev_user_id,
+                    **{"ticket.rev_org": workspace_id},
+                )
+            else:
+                items = self.pages(
+                    "internal/works.list", "works", rev_token=self.rev_session(account), page_limit=None,
+                    type=["ticket"], reported_by=[account.devrev_user_id],
+                )
             result = {
                 work["display_id"]: project(work, account)
                 for work in items
                 if self.rev_work_matches(work, work.get("display_id"), account)
+                and (not workspace_id or self.workspace_work_matches(work, workspace_id))
             }
             return list(result.values())
 
@@ -299,12 +305,28 @@ class PreviewTickets:
             and customer_visible
         )
 
-    def work_for(self, display_id: str, account: TicketAccount, *, rev_token: str = "") -> dict:
+    @staticmethod
+    def workspace_work_matches(work: dict, workspace_id: str) -> bool:
+        # The server credential can read beyond the customer scope, so require explicit metadata.
+        workspace = work.get("rev_org")
+        visibility = work.get("visibility")
+        return (
+            isinstance(workspace, dict) and workspace.get("id") == workspace_id
+            and isinstance(visibility, dict) and visibility.get("label") == "external"
+        )
+
+    def work_for(
+        self, display_id: str, account: TicketAccount, *, rev_token: str = "", workspace_id: str | None = None,
+    ) -> dict:
         if self.production_read_only:
-            if not rev_token:
+            if workspace_id:
+                work = self.read("works.get", id=display_id).get("work")
+            elif rev_token:
+                work = self.read("internal/works.get", id=display_id, rev_token=rev_token).get("work")
+            else:
                 raise HTTPException(404, "チケットが見つかりません。")
-            work = self.read("internal/works.get", id=display_id, rev_token=rev_token).get("work")
-            if not isinstance(work, dict) or not self.rev_work_matches(work, display_id, account):
+            if (not isinstance(work, dict) or not self.rev_work_matches(work, display_id, account)
+                    or (workspace_id and not self.workspace_work_matches(work, workspace_id))):
                 raise HTTPException(404, "チケットが見つかりません。")
             return work
 
@@ -360,11 +382,13 @@ class PreviewTickets:
             return PreviewComment(author="依頼者（Rev）", body=body.removeprefix(REV_REPLY_PREFIX), visibility="external")
         return PreviewComment(author="サポート", body=body, visibility=entry["visibility"])
 
-    def detail_for(self, display_id: str, account: TicketAccount) -> tuple[PreviewTicket, list[PreviewComment]]:
+    def detail_for(
+        self, display_id: str, account: TicketAccount, *, workspace_id: str | None = None,
+    ) -> tuple[PreviewTicket, list[PreviewComment]]:
         if self.production_read_only and not TICKET_DISPLAY_ID.fullmatch(display_id):
             raise HTTPException(404, "チケットが見つかりません。")
-        rev_token = self.rev_session(account) if self.production_read_only else ""
-        work = self.work_for(display_id, account, rev_token=rev_token)
+        rev_token = self.rev_session(account) if self.production_read_only and not workspace_id else ""
+        work = self.work_for(display_id, account, rev_token=rev_token, workspace_id=workspace_id)
         visibility = ["external", "internal"] if account.role == "dev" else ["external"]
         timeline = "internal/timeline-entries.list" if rev_token else "timeline-entries.list"
         reporters = refs(work.get("reported_by"))
@@ -374,6 +398,7 @@ class PreviewTickets:
                                     object=work["id"], visibility=visibility)
             if entry.get("type") == "timeline_comment"
             and entry.get("visibility") in visibility and isinstance(entry.get("body"), str)
+            and (not workspace_id or entry.get("object") == work["id"])
         ]
         return project(work, account, reply_allowed=self.can_reply(work, account)), replies
 

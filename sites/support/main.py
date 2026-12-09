@@ -24,9 +24,9 @@ from shared.config_store import resolved_secret_key
 from shared.database import get_db
 
 from .agent import FAILURE, execute, matches, router as agent_router
-from .config import PreviewAccount, settings
+from .config import PreviewAccount, SupportSettings, settings
 from .conversations import ConversationHistory
-from .portal import CUSTOMER_PORTAL, load_portal_workspaces
+from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
 from .tickets import PreviewTickets, token_subject
@@ -162,6 +162,19 @@ def csrf_guard(request: Request, csrf: Annotated[str, Form(max_length=128)]) -> 
         raise HTTPException(403, "フォームを開き直してください。")
 
 
+def available_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[PortalWorkspace]:
+    if not cfg.production_read_only or not isinstance(account, PreviewAccount) or account.role != "rev":
+        return []
+    return load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
+
+
+def find_workspace(choices: list[PortalWorkspace], display_id: str) -> PortalWorkspace:
+    for choice in choices:
+        if choice.id == display_id:
+            return choice
+    raise HTTPException(404, "ワークスペースが見つかりません。")
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(
     request: Request, account: OptionalAccount, conversation: str | None = None,
@@ -179,7 +192,7 @@ def home(
             sessions = [account.conversation_id]
             if account.role == "rev":
                 portal_url = f"{CUSTOMER_PORTAL}/directories"
-                workspaces = load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
+                workspaces = available_workspaces(cfg, account)
         else:
             with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
                 sessions = history.sessions(account)
@@ -187,14 +200,11 @@ def home(
         if selected not in sessions:
             raise HTTPException(404, "会話が見つかりません。")
     if portal_workspace is not None:
-        destination = next((workspace.url for workspace in workspaces if workspace.id == portal_workspace), None)
-        if destination is None:
-            raise HTTPException(404, "ワークスペースが見つかりません。")
-        return RedirectResponse(destination, status_code=303)
+        return RedirectResponse(find_workspace(workspaces, portal_workspace).url, status_code=303)
     request.state.has_portal_workspace_picker = bool(workspaces)
     return render(request, "chat.html" if account else "login.html", account=account,
                   conversations=sessions, selected_conversation=selected, new_conversation_submission=uuid4().hex,
-                  portal_url=portal_url, workspaces=workspaces)
+                  portal_url=portal_url, workspaces=workspaces, selected_workspace=None)
 
 
 @app.post("/conversations", dependencies=[Depends(enabled), Depends(csrf_guard)])
@@ -417,18 +427,22 @@ def note_enabled() -> None:
 
 
 @app.get("/tickets", response_class=HTMLResponse)
-def tickets(request: Request, account: OptionalAccount, db: Db):
+def tickets(request: Request, account: OptionalAccount, db: Db, workspace: str = ""):
     if account is None:
         return RedirectResponse("/support/", status_code=303)
     cfg = settings()
     if not cfg.tickets_enabled:
         raise HTTPException(404)
+    workspaces = available_workspaces(cfg, account)
+    selected_workspace = find_workspace(workspaces, workspace) if workspace else None
     if cfg.mode == "demo":
         items = db.scalars(allowed_tickets(account).order_by(Ticket.id)).all()
     else:
-        with ticket_client("" if cfg.production_read_only else cfg.ticket_token) as api:
-            items = PreviewTickets(cfg, api).list_for(account)
+        with ticket_client(ticket_read_token(cfg, selected_workspace)) as api:
+            workspace_id = selected_workspace.devrev_id if selected_workspace else None
+            items = PreviewTickets(cfg, api).list_for(account, workspace_id=workspace_id)
     return render(request, "tickets.html", account=account, tickets=items,
+                  workspaces=workspaces, selected_workspace=selected_workspace,
                   create_enabled=cfg.ticket_creation_enabled and isinstance(account, PreviewAccount) and account.role == "rev")
 
 
@@ -445,6 +459,12 @@ def ticket_client(token: str) -> httpx.Client:
         headers={"Authorization": f"Bearer {token}"} if token else None,
         timeout=5,
     )
+
+
+def ticket_read_token(cfg: SupportSettings, workspace: PortalWorkspace | None) -> str:
+    if workspace:
+        return cfg.portal_directory_token.get_secret_value()
+    return "" if cfg.production_read_only else cfg.ticket_token
 
 
 def require_ticket_creation(account: SignedIn) -> PreviewAccount:
@@ -476,21 +496,23 @@ def create_ticket(
 
 
 @app.get("/tickets/{ticket_id}", response_class=HTMLResponse)
-def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id: str):
+def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id: str, workspace: str = ""):
     if account is None:
         return RedirectResponse("/support/", status_code=303)
     cfg = settings()
     if not cfg.tickets_enabled:
         raise HTTPException(404)
+    selected_workspace = find_workspace(available_workspaces(cfg, account), workspace) if workspace else None
     if cfg.mode == "demo":
         ticket = ticket_for(ticket_id, account, db)
         replies = visible_replies(db, ticket, account)
     else:
-        with ticket_client("" if cfg.production_read_only else cfg.ticket_token) as api:
-            ticket, replies = PreviewTickets(cfg, api).detail_for(ticket_id, account)
+        with ticket_client(ticket_read_token(cfg, selected_workspace)) as api:
+            workspace_id = selected_workspace.devrev_id if selected_workspace else None
+            ticket, replies = PreviewTickets(cfg, api).detail_for(ticket_id, account, workspace_id=workspace_id)
     return render(
         request, "ticket.html", account=account, ticket=ticket,
-        replies=replies,
+        replies=replies, selected_workspace=selected_workspace,
         reply_enabled=cfg.mode == "demo" or ticket.reply_allowed,
         note_enabled=cfg.ticket_notes_enabled and account.role == "dev" and ticket.reply_allowed,
         submission=uuid4().hex,

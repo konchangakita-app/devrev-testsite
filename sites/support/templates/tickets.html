@@ -2,13 +2,18 @@
 {% block title %}チケット{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>チケット</h1><p>閲覧できるお問い合わせの一覧です。</p></div>
+{% if workspaces %}
+<section class="panel portal-workspaces" aria-label="ワークスペースの切り替え">
+  {% include "workspace_picker.html" %}
+</section>
+{% endif %}
 {% if create_enabled %}<p><a href="/support/tickets/new">チケットを作成</a></p>{% endif %}
 <section class="panel" aria-label="チケット一覧">
   {% if tickets %}
   <ul class="ticket-list">
     {% for ticket in tickets %}
     <li>
-      <a href="/support/tickets/{{ ticket.id }}">
+      <a href="/support/tickets/{{ ticket.id }}{% if selected_workspace %}?workspace={{ selected_workspace.id }}{% endif %}">
         <span><small>{{ ticket.id }}</small><strong>{{ ticket.title }}</strong></span>
         <span class="ticket-state">{{ ticket.status }}</span>
       </a>

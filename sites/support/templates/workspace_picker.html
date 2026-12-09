@@ -1,0 +1,14 @@
+{% if workspaces %}
+<form method="get" action="/support/tickets">
+  <label for="ticket-workspace">チケットのワークスペース</label>
+  <div class="conversation-picker">
+    <select id="ticket-workspace" name="workspace">
+      <option value="">既定のワークスペース</option>
+      {% for workspace in workspaces %}
+      <option value="{{ workspace.id }}"{% if workspace == selected_workspace %} selected{% endif %}>{% if workspace.account_name %}{{ workspace.account_name }} / {% endif %}{{ workspace.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">チケットを開く</button>
+  </div>
+</form>
+{% endif %}

@@ -2,7 +2,7 @@
 {% block title %}{{ ticket.title }}{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <a href="/support/tickets">← チケット一覧</a>
+  <a href="/support/tickets{% if selected_workspace %}?workspace={{ selected_workspace.id }}{% endif %}">← チケット一覧</a>
   <p class="ticket-id">{{ ticket.id }} · {{ ticket.status }}</p>
   <h1>{{ ticket.title }}</h1>
 </div>

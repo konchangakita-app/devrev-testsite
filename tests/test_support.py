@@ -25,6 +25,7 @@ os.environ["SUPPORT_MODE"] = "demo"
 from app.main import app  # noqa: E402
 from sites.support.config import settings  # noqa: E402
 from sites.support.main import preview_app  # noqa: E402
+from sites.support.portal import PortalWorkspace  # noqa: E402
 from sites.support.setup import seed_demo  # noqa: E402
 
 
@@ -597,6 +598,89 @@ class SupportTest(unittest.TestCase):
                     if username == "new-member":
                         directory[f"don:identity:{tenant}:revu/new"].append(work2)
                         self.assertIn('value="REV-Two">Account A / work2', client.get("/support/").text)
+
+    def test_production_workspace_tickets_check_membership_reporter_and_visibility(self):
+        tenant = "dvrv-jp-1:devo/6M2YuzjOnn"
+        users = {username: f"don:identity:{tenant}:revu/{username}" for username in ("kon111", "kon212")}
+        work1 = PortalWorkspace("REV-One", f"don:identity:{tenant}:revo/One", "work1", "Account A")
+        work3 = PortalWorkspace("REV-Three", f"don:identity:{tenant}:revo/Three", "work3", "Account A")
+        accounts = [
+            {"id": str(i) * 32, "username": username, "role": "rev", "devrev_user_id": rev_id,
+             "conversation_id": f"don:core:{tenant}:conversation/{i}"}
+            for i, (username, rev_id) in enumerate(users.items(), 1)
+        ]
+
+        def work(number, workspace, username="kon111", visibility="external"):
+            result = {"id": f"don:core:{tenant}:ticket/{number}", "display_id": f"TKT-{number}", "type": "ticket",
+                      "title": f"チケット {number}", "rev_org": {"id": workspace.devrev_id},
+                      "reported_by": [{"id": users[username]}]}
+            if visibility is not None:
+                result["visibility"] = {"label": visibility}
+            return result
+
+        items = {item["display_id"]: item for item in (
+            work(328, work1), work(338, work3), work(348, work3, visibility="internal"),
+            work(349, work3, visibility=None), work(350, work3, username="kon212"),
+        )}
+
+        def transport(request):
+            self.assertEqual(request.headers["Authorization"], "Bearer directory-reader")
+            self.assertEqual(request.method, "GET")
+            if request.url.path == "/works.list":
+                self.assertIn(request.url.params["ticket.rev_org"], (work1.devrev_id, work3.devrev_id))
+                self.assertEqual(request.url.params["reported_by"], users["kon111"])
+                return httpx.Response(200, json={"works": list(items.values())})
+            if request.url.path == "/works.get":
+                return httpx.Response(200, json={"work": items[request.url.params["id"]]})
+            self.assertEqual(request.url.path, "/timeline-entries.list")
+            self.assertEqual(request.url.params["visibility"], "external")
+            object_id = request.url.params["object"]
+            return httpx.Response(200, json={"timeline_entries": [
+                {"object": object_id, "type": "timeline_comment", "visibility": "external", "body": "顧客向け返信"},
+                {"object": object_id, "type": "timeline_comment", "visibility": "internal", "body": "社内向け返信"},
+                {"object": "different", "type": "timeline_comment", "visibility": "external", "body": "別の返信"},
+            ]})
+
+        member = SimpleNamespace(email="test@example.com", password_hash=generate_password_hash("support-demo-2026"))
+        def choices(rev_user_id, token):
+            self.assertEqual(token, "directory-reader")
+            return [work1, work3] if rev_user_id == users["kon111"] else [work1]
+
+        with patch.dict(os.environ, {
+            "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_PRODUCTION_ACCOUNTS": "[]",
+            "SUPPORT_PORTAL_DIRECTORY_TOKEN": "directory-reader", "SUPPORT_PRODUCTION_REV_AAT": "test-aat",
+        }), patch("sites.support.main.restaurant_member", return_value=member), patch(
+            "sites.support.main.load_portal_workspaces", side_effect=choices,
+        ), patch("sites.support.main.ticket_client", side_effect=lambda token: httpx.Client(
+            base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"},
+            transport=httpx.MockTransport(transport),
+        )) as reader:
+            settings.cache_clear()
+            self.addCleanup(settings.cache_clear)
+            with TestClient(preview_app, base_url="https://testserver") as client:
+                login(client, "kon111")
+                self.assertIn('action="/support/tickets"', client.get("/support/").text)
+                for choice, visible in ((work1, "TKT-328"), (work3, "TKT-338")):
+                    listing = client.get(f"/support/tickets?workspace={choice.id}")
+                    self.assertEqual(listing.status_code, 200)
+                    self.assertIn(f'<option value="{choice.id}" selected>', listing.text)
+                    for ticket_id in items:
+                        url = f"/support/tickets/{ticket_id}?workspace={choice.id}"
+                        self.assertEqual(f'href="{url}"' in listing.text, ticket_id == visible)
+                        detail = client.get(url)
+                        self.assertEqual(detail.status_code, 200 if ticket_id == visible else 404)
+                        if ticket_id == visible:
+                            self.assertIn("顧客向け返信", detail.text)
+                            self.assertNotIn("社内向け返信", detail.text)
+                            self.assertNotIn("別の返信", detail.text)
+            with TestClient(preview_app, base_url="https://testserver") as client:
+                login(client, "kon212")
+                self.assertNotIn("work3", client.get("/support/").text)
+                reader.reset_mock()
+                self.assertEqual(client.get("/support/tickets?workspace=REV-Three").status_code, 404)
+                self.assertEqual(client.get("/support/tickets/TKT-338?workspace=REV-Three").status_code, 404)
+                reader.assert_not_called()
 
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
         self.check_ticket_reply_permissions(local=False)
