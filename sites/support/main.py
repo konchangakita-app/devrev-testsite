@@ -277,7 +277,7 @@ def chat_history(account: SignedIn, db: Db, conversation: str | None = None):
         selected = authorized_conversation(account, conversation)
         token = cfg.conversation_token
         if cfg.production_read_only:
-            with ticket_client(cfg.restaurant_aat) as api:
+            with ticket_client("") as api:
                 token = PreviewTickets(cfg, api).rev_session(account)
         with ConversationHistory(token, selected) as history:
             inputs, results = history.history()

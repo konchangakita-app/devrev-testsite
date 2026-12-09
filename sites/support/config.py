@@ -50,6 +50,7 @@ class SupportSettings(BaseSettings):
     preview_session_key: str = ""
     conversation_token: str = ""
     portal_directory_token: SecretStr = SecretStr("")
+    production_rev_aat: SecretStr = SecretStr("")
     ticket_token: str = ""
     ticket_fixtures: str = ""
     preview_ticket_create_part: str = Field(
@@ -110,9 +111,13 @@ class SupportSettings(BaseSettings):
         return resolved_application_access_token()
 
     @property
+    def production_rev_token(self) -> str:
+        return self.production_rev_aat.get_secret_value() or self.restaurant_aat
+
+    @property
     def tickets_enabled(self) -> bool:
         if self.production_read_only:
-            return bool(self.restaurant_aat)
+            return bool(self.production_rev_token)
         return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
 
     @property
@@ -140,7 +145,7 @@ class SupportSettings(BaseSettings):
             accounts = self.configured_accounts
             return (
                 os.environ.get("VERCEL_ENV") == "production"
-                and bool(accounts and self.restaurant_aat)
+                and bool(accounts and self.production_rev_token)
                 and all(
                     account.role == "rev" and account.conversation_id
                     and account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT

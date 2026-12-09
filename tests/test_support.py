@@ -471,7 +471,8 @@ class SupportTest(unittest.TestCase):
             "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps([account]),
             "SUPPORT_TICKET_FIXTURES": "",
-            "DEVREV_APPLICATION_ACCESS_TOKEN__restaurant": aat,
+            "SUPPORT_PRODUCTION_REV_AAT": aat,
+            "DEVREV_APPLICATION_ACCESS_TOKEN__restaurant": "unused-restaurant-token",
         }), patch("sites.support.main.restaurant_member", return_value=member), patch(
             "sites.support.main.ticket_client", side_effect=client_for
         ):
