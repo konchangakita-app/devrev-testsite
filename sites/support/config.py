@@ -46,6 +46,7 @@ class SupportSettings(BaseSettings):
 
     mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "conversation-production", "ticket-local"] = "disabled"
     preview_accounts: list[PreviewAccount] = Field(default_factory=list)
+    production_accounts: list[PreviewAccount] = Field(default_factory=list)
     preview_session_key: str = ""
     conversation_token: str = ""
     portal_directory_token: SecretStr = SecretStr("")
@@ -75,10 +76,11 @@ class SupportSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_accounts(self):
-        if self.mode != "conversation-production" and any(not a.password_hash for a in self.preview_accounts):
+        accounts = self.configured_accounts
+        if not self.production_read_only and any(not account.password_hash for account in accounts):
             raise ValueError("Configured preview accounts require a password hash")
         for name in ("id", "username", "devrev_user_id", "conversation_id"):
-            values = [value for account in self.preview_accounts if (value := getattr(account, name)) is not None]
+            values = [value for account in accounts if (value := getattr(account, name)) is not None]
             if len(set(values)) != len(values):
                 raise ValueError(f"Configured account {name} must be unique")
         return self
@@ -94,6 +96,12 @@ class SupportSettings(BaseSettings):
     @property
     def production_read_only(self) -> bool:
         return self.mode == "conversation-production"
+
+    @property
+    def configured_accounts(self) -> list[PreviewAccount]:
+        if self.production_read_only:
+            return [*self.preview_accounts, *self.production_accounts]
+        return self.preview_accounts
 
     @property
     def restaurant_aat(self) -> str:
@@ -129,13 +137,14 @@ class SupportSettings(BaseSettings):
     @property
     def enabled(self) -> bool:
         if self.production_read_only:
+            accounts = self.configured_accounts
             return (
                 os.environ.get("VERCEL_ENV") == "production"
-                and bool(self.preview_accounts and self.restaurant_aat)
+                and bool(accounts and self.restaurant_aat)
                 and all(
                     account.role == "rev" and account.conversation_id
                     and account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
-                    for account in self.preview_accounts
+                    for account in accounts
                 )
             )
         if self.mode == "demo":

@@ -124,7 +124,7 @@ def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) 
         return None
     cfg = settings()
     if cfg.uses_configured_accounts:
-        account = next((account for account in cfg.preview_accounts if account.id == account_id), None)
+        account = next((account for account in cfg.configured_accounts if account.id == account_id), None)
         if account and cfg.production_read_only:
             member = restaurant_member(account)
             return account.model_copy(update={"rev_user_ref": member.email}) if member else None
@@ -234,7 +234,7 @@ def login(
     cfg = settings()
     name = username.strip()
     if cfg.uses_configured_accounts:
-        account = next((item for item in cfg.preview_accounts if item.username == name), None)
+        account = next((item for item in cfg.configured_accounts if item.username == name), None)
     else:
         account = db.scalar(select(Account).where(Account.username == name))
     password_hash = account.password_hash if account else None

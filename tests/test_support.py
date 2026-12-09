@@ -559,7 +559,8 @@ class SupportTest(unittest.TestCase):
         http_client = httpx.Client
         with patch.dict(os.environ, {
             "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
-            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts),
+            "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts[:2]),
+            "SUPPORT_PRODUCTION_ACCOUNTS": json.dumps(accounts[2:]),
             "DEVREV_APPLICATION_ACCESS_TOKEN__restaurant": "test-aat",
             "SUPPORT_PORTAL_DIRECTORY_TOKEN": "directory-read-token",
         }), patch("sites.support.main.restaurant_member", return_value=member), patch(
