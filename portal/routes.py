@@ -30,8 +30,8 @@ DEMO_SITES = [
         "id": "support",
         "path": "/support/",
         "title": "サポートサイト",
-        "description": "サポートとの会話やお問い合わせチケットを確認できます。",
-        "status": "coming_soon",
+        "description": "会員ログイン後、所属ワークスペースを選んでお問い合わせチケットを確認できます。",
+        "status": "live",
         "badge": "顧客向け",
     },
     {
