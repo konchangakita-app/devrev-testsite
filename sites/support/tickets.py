@@ -15,6 +15,7 @@ import httpx
 from fastapi import HTTPException
 
 from .config import PreviewAccount, SupportSettings
+from .portal import PortalWorkspace
 from .store import Account
 
 TicketAccount = Account | PreviewAccount
@@ -36,6 +37,7 @@ class PreviewTicket:
     team: str
     reply_allowed: bool = False
     customer_details: tuple[tuple[str, str], ...] = ()
+    object_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -435,8 +437,31 @@ class PreviewTickets:
             last_reply = max((reply.posted_at for reply in replies), default="")
             if last_reply:
                 fields += (("最終公開返信日時", last_reply),)
-            ticket = replace(ticket, customer_details=fields)
+            ticket = replace(ticket, customer_details=fields, object_id=work["id"])
         return ticket, replies
+
+    def enrich_customer_details(
+        self, ticket: PreviewTicket, account: TicketAccount, workspaces: list[PortalWorkspace],
+    ) -> PreviewTicket:
+        try:
+            work = self.read("works.get", id=ticket.id).get("work")
+        except HTTPException as exc:
+            if exc.status_code in {404, 502}:
+                return ticket
+            raise
+        if (not isinstance(work, dict) or work.get("id") != ticket.object_id
+                or not self.rev_work_matches(work, ticket.id, account)):
+            return ticket
+        workspace = next((item for item in workspaces if self.workspace_work_matches(work, item.devrev_id)), None)
+        if workspace is None:
+            return ticket
+        fields = dict(ticket.customer_details)
+        fields.update(customer_ticket_details(work))
+        return replace(ticket, customer_details=(
+            ("アカウント", workspace.account_name),
+            ("ワークスペース", workspace.name),
+            *fields.items(),
+        ))
 
     def rev_session(self, account: TicketAccount) -> str:
         if not isinstance(account, PreviewAccount) or account.role != "rev":

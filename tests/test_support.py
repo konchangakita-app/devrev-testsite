@@ -630,9 +630,16 @@ class SupportTest(unittest.TestCase):
 
         def transport(request):
             if request.url.path == "/internal/works.get":
-                self.assertEqual(request.headers["Authorization"], "Bearer kon212-session")
-                self.assertEqual(request.url.params["id"], "TKT-338")
-                return httpx.Response(200, json={"work": items["TKT-338"]})
+                ticket_id = request.url.params["id"]
+                username = {"TKT-328": "kon111", "TKT-338": "kon212"}[ticket_id]
+                self.assertEqual(request.headers["Authorization"], f"Bearer {username}-session")
+                work = {key: value for key, value in items[ticket_id].items()
+                        if key in {"id", "display_id", "type", "title", "reported_by"}}
+                return httpx.Response(200, json={"work": work})
+            if request.url.path == "/internal/timeline-entries.list":
+                self.assertEqual(request.headers["Authorization"], "Bearer kon111-session")
+                self.assertEqual(json.loads(request.content)["visibility"], ["external"])
+                return httpx.Response(200, json={"timeline_entries": []})
             self.assertEqual(request.headers["Authorization"], "Bearer directory-reader")
             self.assertEqual(request.method, "GET")
             if request.url.path == "/works.list":
@@ -696,6 +703,17 @@ class SupportTest(unittest.TestCase):
                                 self.assertIn("<dt>作成日時</dt><dd>2026/12/09 08:10 JST</dd>", detail.text)
                             else:
                                 self.assertNotIn("<dt>担当者</dt>", detail.text)
+                with patch("sites.support.tickets.PreviewTickets.rev_session", return_value="kon111-session"):
+                    detail = client.get("/support/tickets/TKT-328")
+                    self.assertEqual(detail.status_code, 200)
+                    self.assertIn("<dt>ワークスペース</dt><dd>work1</dd>", detail.text)
+                    self.assertIn("<dt>ステージ</dt><dd>対応中</dd>", detail.text)
+                    self.assertIn("<dt>担当者</dt><dd>サポート担当者</dd>", detail.text)
+                    self.assertNotIn("private@example.com", detail.text)
+                    items["TKT-328"]["visibility"] = {"label": "internal"}
+                    detail = client.get("/support/tickets/TKT-328")
+                    self.assertEqual(detail.status_code, 200)
+                    self.assertNotIn("<dt>担当者</dt>", detail.text)
             with TestClient(preview_app, base_url="https://testserver") as client:
                 login(client, "kon212")
                 self.assertNotIn("work3", client.get("/support/").text)

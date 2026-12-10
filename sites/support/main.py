@@ -510,6 +510,11 @@ def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id:
         with ticket_client(ticket_read_token(cfg, selected_workspace)) as api:
             workspace_id = selected_workspace.devrev_id if selected_workspace else None
             ticket, replies = PreviewTickets(cfg, api).detail_for(ticket_id, account, workspace_id=workspace_id)
+        if cfg.production_read_only and selected_workspace is None and cfg.portal_directory_token.get_secret_value():
+            workspaces = available_workspaces(cfg, account)
+            if workspaces:
+                with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+                    ticket = PreviewTickets(cfg, api).enrich_customer_details(ticket, account, workspaces)
     return render(
         request, "ticket.html", account=account, ticket=ticket,
         replies=replies, selected_workspace=selected_workspace,
