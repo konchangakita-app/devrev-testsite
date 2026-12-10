@@ -622,8 +622,17 @@ class SupportTest(unittest.TestCase):
             work(328, work1), work(338, work3), work(348, work3, visibility="internal"),
             work(349, work3, visibility=None), work(350, work3, username="kon212"),
         )}
+        items["TKT-328"].update(
+            stage={"stage": {"name": "対応中"}, "notes": "社内ステージメモ"},
+            owned_by=[{"display_name": "サポート担当者", "email": "private@example.com"}],
+            created_date="2026-12-08T23:10:00Z",
+        )
 
         def transport(request):
+            if request.url.path == "/internal/works.get":
+                self.assertEqual(request.headers["Authorization"], "Bearer kon212-session")
+                self.assertEqual(request.url.params["id"], "TKT-338")
+                return httpx.Response(200, json={"work": items["TKT-338"]})
             self.assertEqual(request.headers["Authorization"], "Bearer directory-reader")
             self.assertEqual(request.method, "GET")
             if request.url.path == "/works.list":
@@ -636,8 +645,10 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(request.url.params["visibility"], "external")
             object_id = request.url.params["object"]
             return httpx.Response(200, json={"timeline_entries": [
-                {"object": object_id, "type": "timeline_comment", "visibility": "external", "body": "顧客向け返信"},
-                {"object": object_id, "type": "timeline_comment", "visibility": "internal", "body": "社内向け返信"},
+                {"object": object_id, "type": "timeline_comment", "visibility": "external",
+                 "body": "顧客向け返信", "created_date": "2026-12-09T00:20:00Z"},
+                {"object": object_id, "type": "timeline_comment", "visibility": "internal",
+                 "body": "社内向け返信", "created_date": "2026-12-09T00:40:00Z"},
                 {"object": "different", "type": "timeline_comment", "visibility": "external", "body": "別の返信"},
             ]})
 
@@ -674,6 +685,17 @@ class SupportTest(unittest.TestCase):
                             self.assertIn("顧客向け返信", detail.text)
                             self.assertNotIn("社内向け返信", detail.text)
                             self.assertNotIn("別の返信", detail.text)
+                            self.assertIn(f"<dd>{choice.name}</dd>", detail.text)
+                            self.assertIn("<dt>最終公開返信日時</dt><dd>2026/12/09 09:20 JST</dd>", detail.text)
+                            self.assertNotIn("09:40 JST", detail.text)
+                            self.assertNotIn("private@example.com", detail.text)
+                            self.assertNotIn("社内ステージメモ", detail.text)
+                            if ticket_id == "TKT-328":
+                                self.assertIn("<dt>ステージ</dt><dd>対応中</dd>", detail.text)
+                                self.assertIn("<dt>担当者</dt><dd>サポート担当者</dd>", detail.text)
+                                self.assertIn("<dt>作成日時</dt><dd>2026/12/09 08:10 JST</dd>", detail.text)
+                            else:
+                                self.assertNotIn("<dt>担当者</dt>", detail.text)
             with TestClient(preview_app, base_url="https://testserver") as client:
                 login(client, "kon212")
                 self.assertNotIn("work3", client.get("/support/").text)
@@ -681,6 +703,8 @@ class SupportTest(unittest.TestCase):
                 self.assertEqual(client.get("/support/tickets?workspace=REV-Three").status_code, 404)
                 self.assertEqual(client.get("/support/tickets/TKT-338?workspace=REV-Three").status_code, 404)
                 reader.assert_not_called()
+                with patch("sites.support.tickets.PreviewTickets.rev_session", return_value="kon212-session"):
+                    self.assertEqual(client.get("/support/tickets/TKT-338").status_code, 404)
 
     def test_live_preview_reply_requires_marked_fixture_and_direct_dev_owner(self):
         self.check_ticket_reply_permissions(local=False)

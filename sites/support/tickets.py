@@ -6,7 +6,8 @@ import json
 import re
 from time import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from itertools import count
 from typing import Literal
 
@@ -22,6 +23,7 @@ REV_REPLY_PREFIX = "【依頼者（Rev）からの返信・サポートサイト
 REV_REPLY_LABEL = "kon-support-source-rev"
 REV_READ_SESSION_MINUTES = 5
 TICKET_DISPLAY_ID = re.compile(r"TKT-[0-9]+")
+JAPAN_TIME = timezone(timedelta(hours=9))
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class PreviewTicket:
     assignee: str
     team: str
     reply_allowed: bool = False
+    customer_details: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,30 @@ class PreviewComment:
     author: str
     body: str
     visibility: str
+    posted_at: str = ""
+
+
+def display_datetime(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        timestamp = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return ""
+    return timestamp.astimezone(JAPAN_TIME).strftime("%Y/%m/%d %H:%M JST") if timestamp.tzinfo else ""
+
+
+def customer_ticket_details(work: dict) -> tuple[tuple[str, str], ...]:
+    stage = work.get("stage") or {}
+    owners = ", ".join(owner["display_name"] for owner in work.get("owned_by") or []
+                       if isinstance(owner, dict) and isinstance(owner.get("display_name"), str)
+                       and owner["display_name"].strip())
+    fields = (
+        ("ステージ", stage.get("name") or (stage.get("stage") or {}).get("name")),
+        ("担当者", owners),
+        ("作成日時", display_datetime(work.get("created_date"))),
+    )
+    return tuple((label, value) for label, value in fields if isinstance(value, str) and value.strip())
 
 
 def token_claims(token: str) -> dict:
@@ -370,17 +397,19 @@ class PreviewTickets:
     def comment(entry: dict, reporters: set[str]) -> PreviewComment:
         body = entry["body"]
         author = entry.get("created_by") or {}
+        posted_at = display_datetime(entry.get("created_date"))
         if entry["visibility"] == "external" and author.get("type") == "rev_user":
             label = "依頼者（Rev）" if author.get("id") in reporters else "Revユーザー"
-            return PreviewComment(author=label, body=body, visibility="external")
+            return PreviewComment(author=label, body=body, visibility="external", posted_at=posted_at)
         if (
             entry["visibility"] == "external"
             and (entry.get("external_ref") or "").startswith(REV_REPLY_REFERENCE)
             and REV_REPLY_LABEL in (entry.get("labels") or [])
             and body.startswith(REV_REPLY_PREFIX)
         ):
-            return PreviewComment(author="依頼者（Rev）", body=body.removeprefix(REV_REPLY_PREFIX), visibility="external")
-        return PreviewComment(author="サポート", body=body, visibility=entry["visibility"])
+            return PreviewComment(author="依頼者（Rev）", body=body.removeprefix(REV_REPLY_PREFIX),
+                                  visibility="external", posted_at=posted_at)
+        return PreviewComment(author="サポート", body=body, visibility=entry["visibility"], posted_at=posted_at)
 
     def detail_for(
         self, display_id: str, account: TicketAccount, *, workspace_id: str | None = None,
@@ -400,7 +429,14 @@ class PreviewTickets:
             and entry.get("visibility") in visibility and isinstance(entry.get("body"), str)
             and (not workspace_id or entry.get("object") == work["id"])
         ]
-        return project(work, account, reply_allowed=self.can_reply(work, account)), replies
+        ticket = project(work, account, reply_allowed=self.can_reply(work, account))
+        if self.production_read_only:
+            fields = customer_ticket_details(work)
+            last_reply = max((reply.posted_at for reply in replies), default="")
+            if last_reply:
+                fields += (("最終公開返信日時", last_reply),)
+            ticket = replace(ticket, customer_details=fields)
+        return ticket, replies
 
     def rev_session(self, account: TicketAccount) -> str:
         if not isinstance(account, PreviewAccount) or account.role != "rev":

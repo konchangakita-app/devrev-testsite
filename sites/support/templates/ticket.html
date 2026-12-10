@@ -6,6 +6,20 @@
   <p class="ticket-id">{{ ticket.id }} · {{ ticket.status }}</p>
   <h1>{{ ticket.title }}</h1>
 </div>
+{% if selected_workspace or ticket.customer_details %}
+<section class="panel">
+  <h2>チケット情報</h2>
+  <dl class="assignment">
+    {% if selected_workspace %}
+    <div><dt>アカウント</dt><dd>{{ selected_workspace.account_name }}</dd></div>
+    <div><dt>ワークスペース</dt><dd>{{ selected_workspace.name }}</dd></div>
+    {% endif %}
+    {% for label, value in ticket.customer_details %}
+    <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
 <section class="panel">
   <h2>お問い合わせ内容</h2>
   <p class="message-body">{{ ticket.description }}</p>
@@ -22,6 +36,7 @@
     {% for reply in replies %}
     <li>
       <strong>{{ reply.author }}{% if reply.visibility == 'internal' %} · 社内メモ{% endif %}</strong>
+      {% if reply.posted_at %}<span> · {{ reply.posted_at }}</span>{% endif %}
       <p class="message-body">{{ reply.body }}</p>
     </li>
     {% else %}
