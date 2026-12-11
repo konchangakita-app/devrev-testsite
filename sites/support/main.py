@@ -152,6 +152,7 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
         request,
         template,
         {"csrf": request.session["csrf"], "demo": cfg.mode == "demo", "read_only": cfg.production_read_only,
+         "chat_read_only": cfg.production_read_only and not cfg.production_chat_enabled,
          "tickets_enabled": cfg.tickets_enabled, "ticket_local": cfg.mode == "ticket-local", **context},
         status_code=status_code,
     )
@@ -324,7 +325,7 @@ def send_message(
     conversation: Annotated[str | None, Form()] = None,
 ):
     cfg = settings()
-    if cfg.production_read_only:
+    if cfg.production_read_only and not cfg.production_chat_enabled:
         raise HTTPException(403, "この画面では会話履歴を閲覧できます。")
     message = clean_message(message)
     account_id = account.id
@@ -334,16 +335,16 @@ def send_message(
             raise HTTPException(503, "エージェントの接続準備中です。")
         selected = authorized_conversation(account, conversation)
         session_mode = cfg.mode + (selected if selected != account.conversation_id else "")
+        native_rev = account.role == "rev" and bool(cfg.production_read_only or cfg.preview_rev_aat)
         with ConversationHistory(cfg.conversation_token, selected) as history:
             inputs, results = history.history()
             if turn_id in inputs:
-                if account.role == "rev" and cfg.preview_rev_aat and not PreviewTickets.is_rev_author(inputs[turn_id], account):
+                if native_rev and not PreviewTickets.is_rev_author(inputs[turn_id], account):
                     raise HTTPException(409, "この送信IDの投稿者を確認できませんでした。")
                 return accepted_chat_retry(inputs[turn_id]["body"], message)
             latest = max(inputs, key=lambda key: (inputs[key]["created_date"], key), default="")
             pending = any(key not in results and history.age(item) < 180 for key, item in inputs.items())
             require_chat_submission(submission, account_id, session_mode, latest, pending)
-            native_rev = account.role == "rev" and bool(cfg.preview_rev_aat)
             author_token = None
             private_to = None
             if native_rev:
@@ -374,7 +375,8 @@ def send_message(
             try:
                 execute(cfg, account_id=account_id, turn_id=turn_id, message=message, conversation_id=selected if selected != account.conversation_id else None)
             except (httpx.HTTPStatusError, ValueError):
-                history.finish(turn_id, FAILURE, failed=True)
+                history.finish(turn_id, FAILURE, failed=True,
+                               private_to=account.devrev_user_id if cfg.production_read_only else None)
             except httpx.RequestError:
                 # The request may still have been accepted.
                 pass

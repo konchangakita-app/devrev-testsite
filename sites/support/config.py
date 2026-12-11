@@ -99,6 +99,13 @@ class SupportSettings(BaseSettings):
         return self.mode == "conversation-production"
 
     @property
+    def production_chat_enabled(self) -> bool:
+        return self.production_read_only and bool(
+            self.agent_id and self.agent_token and self.conversation_token
+            and self.webhook_id and self.webhook_secret
+        )
+
+    @property
     def configured_accounts(self) -> list[PreviewAccount]:
         if self.production_read_only:
             return [*self.preview_accounts, *self.production_accounts]

@@ -36,8 +36,8 @@
 {% endif %}
 <section class="panel chat-panel" aria-labelledby="history-heading">
   <h2 id="history-heading">会話履歴</h2>
-  <ol data-conversation="{{ selected_conversation or '' }}"{% if read_only %} data-read-only{% endif %} class="history" id="history" aria-live="polite"><li>履歴を読み込み中です。</li></ol>
-  {% if not read_only %}
+  <ol data-conversation="{{ selected_conversation or '' }}"{% if chat_read_only %} data-read-only{% endif %} class="history" id="history" aria-live="polite"><li>履歴を読み込み中です。</li></ol>
+  {% if not chat_read_only %}
   <form class="composer" id="composer" method="post" action="/support/chat">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="conversation" value="{{ selected_conversation or '' }}">

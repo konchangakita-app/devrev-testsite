@@ -188,15 +188,16 @@ class ConversationHistory:
         headers = None
         if author_token:
             headers = {"Authorization": f"Bearer {author_token}"}
+        if private_to:
             payload["private_to"] = [private_to]
         return self.request("POST", "/timeline-entries.create", json=payload, headers=headers)
 
-    def finish(self, turn_id: str, message: str, *, failed: bool = False) -> None:
+    def finish(self, turn_id: str, message: str, *, failed: bool = False, private_to: str | None = None) -> None:
         inputs, results = self.history()
         if turn_id not in inputs or turn_id in results or self.age(inputs[turn_id]) >= 180:
             return
         try:
-            self.write(turn_id, "result", message, failed=failed)
+            self.write(turn_id, "result", message, failed=failed, private_to=private_to)
         except HTTPException as exc:
             if exc.status_code != 409:
                 raise

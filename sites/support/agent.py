@@ -113,9 +113,15 @@ def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
     answer = answer[:16000]
 
     if cfg.uses_devrev_conversations:
-        account = next((item for item in cfg.preview_accounts if item.id == account_id), None)
+        account = next((item for item in cfg.configured_accounts if item.id == account_id), None)
         if account is None:
             raise HTTPException(404)
+        if cfg.production_read_only:
+            if not cfg.production_chat_enabled or metadata.get("support_conversation") is not None:
+                raise HTTPException(404)
+            with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+                history.finish(turn_id, answer, failed=failed, private_to=account.devrev_user_id)
+            return {"ok": True}
         selected = metadata.get("support_conversation") or account.conversation_id
         with ConversationHistory(cfg.conversation_token, account.conversation_id) as registry:
             if selected != account.conversation_id and selected not in registry.sessions(account):
@@ -137,7 +143,8 @@ def webhook_db():
 @router.post("/webhooks/devrev")
 async def webhook(request: Request, db: Session | None = Depends(webhook_db)):
     cfg = settings()
-    if not cfg.enabled or cfg.mode not in {"agent-preview", "conversation-preview"}:
+    production_callback = cfg.production_read_only and bool(cfg.webhook_secret or cfg.webhook_verify_key)
+    if not cfg.enabled or (cfg.mode not in {"agent-preview", "conversation-preview"} and not production_callback):
         raise HTTPException(404)
     body = bytearray()
     async for chunk in request.stream():
