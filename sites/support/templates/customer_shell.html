@@ -83,9 +83,7 @@
   </div>
   <aside class="panel workspace-section article-sidebar" aria-labelledby="customer-articles-title">
     <div class="section-heading"><div><p class="section-kicker">HELP CENTER</p><h2 id="customer-articles-title">お問い合わせの前に</h2><p>よくあるご質問や使い方をご案内します。</p></div></div>
-    <label class="visually-hidden" for="customer-article-search">ヘルプ記事を検索</label>
-    <input id="customer-article-search" type="search" placeholder="ヘルプ記事を検索" disabled>
-    <div class="article-empty"><span class="article-scope">お客様向け</span><h3>ヘルプ記事を準備しています</h3><p>ご利用いただける記事がここに表示されます。</p></div>
+    {% include "article_panel.html" %}
   </aside>
 </div>
 {% endblock %}

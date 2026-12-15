@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import httpx
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,6 +30,7 @@ from .conversations import ConversationHistory
 from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces, load_group_pages, load_staff_workspaces
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
+from .articles import ArticleReader
 from .customers import CustomerTickets
 from .staff import StaffTickets, create_staff_session
 from .operators import OperatorTickets
@@ -246,6 +247,20 @@ def customer_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[P
     return load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
 
 
+def article_workspaces(cfg: SupportSettings, account: SupportAccount, page: str) -> list[PortalWorkspace]:
+    if not cfg.production_read_only or not cfg.page_workspaces_enabled or not isinstance(account, PreviewAccount):
+        raise HTTPException(503, "記事の設定をご確認ください。")
+    if account.role == "dev":
+        if page != "operator" or not cfg.staff_enabled:
+            raise HTTPException(403, "記事を閲覧する権限がありません。")
+        return load_staff_workspaces(account.devrev_user_id, cfg.staff_workspace_access.get(account.devrev_user_id, []),
+                                     cfg.portal_directory_token.get_secret_value())
+    choices = load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
+    if page == "operator":
+        choices = [choice for choice in choices if choice.devrev_id in cfg.operator_workspace_access.get(account.devrev_user_id, [])]
+    return choices
+
+
 def issue_support_form(request: Request, bucket: str, account: SupportAccount, workspace: str, target: str) -> str:
     submission = uuid4().hex
     forms = dict(request.session.get(bucket, {}))
@@ -273,6 +288,8 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
         workspaces = operator_workspaces(cfg, account)
     if page == "customer" and cfg.customer_ticket_reads_enabled:
         workspaces = customer_workspaces(cfg, account)
+    if cfg.articles_enabled and not operator_reads and not (page == "customer" and cfg.customer_ticket_reads_enabled):
+        workspaces = article_workspaces(cfg, account, page)
     selected = find_workspace(workspaces, workspace) if workspace else (workspaces[0] if len(workspaces) == 1 else None)
     items, selected_ticket, replies = [], None, []
     operator_reply_enabled, submission = False, ""
@@ -310,13 +327,23 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                         submission = issue_support_form(request, "operator_forms", account, selected.id, ticket)
     elif ticket:
         raise HTTPException(404, "チケットが見つかりません。")
+    article_items, article_error = [], False
+    if cfg.articles_enabled and selected:
+        try:
+            with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+                article_items = ArticleReader(cfg, api, account, selected, page).listing()[:3]
+        except HTTPException as exc:
+            if exc.status_code not in {502, 503}:
+                raise
+            article_error = True
     return render(request, f"{page}_shell.html", account=account, shell_page=page,
                   page_shells=allowed_pages, shell_workspaces=workspaces, selected_workspace=selected,
                   shell_tickets=items, shell_ticket=selected_ticket, shell_replies=replies,
                   shell_reads_enabled=reads_enabled or operator_reads,
                   operator_reply_enabled=operator_reply_enabled, operator_submission=submission,
                   customer_create_enabled=customer_create_enabled, customer_reply_enabled=customer_reply_enabled,
-                  customer_create_submission=customer_create_submission, customer_reply_submission=customer_reply_submission)
+                  customer_create_submission=customer_create_submission, customer_reply_submission=customer_reply_submission,
+                  articles_enabled=cfg.articles_enabled, article_items=article_items, article_error=article_error)
 
 
 @app.get("/customer/", response_class=HTMLResponse)
@@ -391,6 +418,42 @@ def customer_reply(
     with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
         CustomerTickets(cfg, api, account, selected).reply(ticket_id, message, submission)
     return RedirectResponse("/support/customer/?" + urlencode({"workspace": workspace, "ticket": ticket_id}), status_code=303)
+
+
+def article_page_context(cfg: SupportSettings, account: SupportAccount | None, page: str, workspace: str):
+    if page not in {"customer", "operator"} or not cfg.page_shells_enabled or not cfg.articles_enabled:
+        raise HTTPException(404)
+    if account is None:
+        raise HTTPException(401, "ログインしてください。")
+    if page not in page_shells_for(cfg, account):
+        raise HTTPException(403, "記事ページを開く権限がありません。")
+    choices = article_workspaces(cfg, account, page)
+    selected = find_workspace(choices, workspace) if workspace else (choices[0] if len(choices) == 1 else None)
+    if selected is None:
+        raise HTTPException(404, "企業・ワークスペースを選択してください。")
+    return choices, selected
+
+
+@app.get("/{page}/articles", response_class=HTMLResponse)
+def article_listing(request: Request, account: OptionalAccount, page: str,
+                    workspace: str = "", q: str = Query(default="", max_length=120)):
+    cfg = settings()
+    choices, selected = article_page_context(cfg, account, page, workspace)
+    with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+        items = ArticleReader(cfg, api, account, selected, page).listing(q)
+    return render(request, "articles.html", account=account, shell_page=page, shell_workspaces=choices,
+                  selected_workspace=selected, articles=items, query=q)
+
+
+@app.get("/{page}/articles/view", response_class=HTMLResponse)
+def article_detail(request: Request, account: OptionalAccount, page: str,
+                   id: str = Query(max_length=255), workspace: str = ""):
+    cfg = settings()
+    choices, selected = article_page_context(cfg, account, page, workspace)
+    with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+        item = ArticleReader(cfg, api, account, selected, page).read(id)
+    return render(request, "article.html", account=account, shell_page=page, shell_workspaces=choices,
+                  selected_workspace=selected, article=item)
 
 
 @app.get("/conversations", response_class=HTMLResponse)

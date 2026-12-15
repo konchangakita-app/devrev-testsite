@@ -74,3 +74,12 @@
 .workspace-context-fields button { align-self: end; }
 .workspace-context-fields > p { grid-column: 1 / -1; }
 .support-workspace .ticket-list a[aria-current="true"] { background: #edf2fb; outline: 1px solid var(--line); border-radius: .4rem; }
+
+.article-search { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin-block: 1rem; }
+.article-search label { flex-basis: 100%; }
+.article-search input { flex: 1 1 10rem; min-width: 0; }
+.article-cards { list-style: none; padding: 0; margin: 1rem 0; }
+.article-cards li { padding-block: .9rem; border-bottom: 1px solid var(--line); }
+.article-cards a { font-weight: 650; overflow-wrap: anywhere; }
+.article-cards p { margin-top: .4rem; color: var(--muted); }
+.article-body { margin-block: 1.5rem; overflow-wrap: anywhere; }

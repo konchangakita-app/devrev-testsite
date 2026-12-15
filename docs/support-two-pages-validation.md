@@ -10,7 +10,7 @@
 - Rev回答側の共有一覧・詳細・公開返信を実装。委託範囲の明示設定と本人所属の積集合で絞る。
 - Revオペレーターの公開回答送信は実装済み（模擬API・ブラウザ・実APIで本人投稿と重複防止を確認済み）。
 - 問い合わせ側の新規起票・追加返信も後続で実装済み。テスト組織TKT-120で実API作成・本人返信・重複防止・別Workspace拒否も確認済み。[後続の検証記録](support-customer-writes-validation.md)。
-- 社内Devの基盤も後続で追加済みだが、実APIの委任認証は403で未成立。[社内Dev検証記録](support-staff-validation.md)。記事は未実装。
+- 社内Devの基盤も後続で追加済みだが、実APIの委任認証は403で未成立。[社内Dev検証記録](support-staff-validation.md)。記事も後続で一覧・検索・詳細と境界を追加済みだが、実A/B閲覧の正例は未確認。[記事検証記録](support-articles-validation.md)。
 
 ## 自動テスト
 

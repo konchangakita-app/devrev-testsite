@@ -51,6 +51,10 @@ class SupportSettings(BaseSettings):
     page_shell_access: dict[str, list[Literal["customer", "operator"]]] = Field(default_factory=dict)
     page_groups: dict[Literal["customer", "operator"], list[str]] = Field(default_factory=dict)
     page_workspaces_enabled: bool = False
+    articles_enabled: bool = False
+    article_catalog: dict[str, Literal["A", "B", "internal"]] = Field(default_factory=dict, max_length=50)
+    article_groups: dict[Literal["A", "B", "internal"], list[str]] = Field(default_factory=dict)
+    article_resource_hosts: list[str] = Field(default_factory=list)
     customer_ticket_reads_enabled: bool = False
     customer_creates_enabled: bool = False
     customer_replies_enabled: bool = False
@@ -101,6 +105,9 @@ class SupportSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_accounts(self):
+        for article_id in self.article_catalog:
+            if not re.fullmatch(r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:article/[A-Za-z0-9_-]+", article_id):
+                raise ValueError("Article catalog requires full article DONs")
         accounts = self.configured_accounts
         if not self.production_read_only and any(not account.password_hash for account in accounts):
             raise ValueError("Configured preview accounts require a password hash")

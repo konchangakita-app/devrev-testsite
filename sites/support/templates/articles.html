@@ -1,0 +1,20 @@
+{% extends "page_shell_base.html" %}
+{% block title %}記事一覧{% endblock %}
+{% block page_heading %}{{ 'ヘルプ記事' if shell_page == 'customer' else '参照記事' }}{% endblock %}
+{% block page_description %}ご利用いただける記事を探せます。{% endblock %}
+{% block workspace_content %}
+<section class="panel workspace-section">
+  <p><a href="/support/{{ shell_page }}/?{{ {'workspace': selected_workspace.id}|urlencode }}">← {{ 'お問い合わせ' if shell_page == 'customer' else 'サポート対応' }}</a></p>
+  <form class="article-search" method="get">
+    <input type="hidden" name="workspace" value="{{ selected_workspace.id }}">
+    <label for="article-query">記事を検索</label>
+    <input id="article-query" name="q" type="search" maxlength="120" value="{{ query }}">
+    <button type="submit">検索</button>
+  </form>
+  <p>{{ articles|length }}件</p>
+  <ul class="article-cards">
+    {% for item in articles %}<li><a href="/support/{{ shell_page }}/articles/view?{{ {'workspace': selected_workspace.id, 'id': item.id}|urlencode }}">{{ item.title }}</a><p>{{ item.summary|truncate(240) }}</p></li>
+    {% else %}<li>該当する記事はありません。</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}

@@ -1,7 +1,7 @@
 # kon-jp向け問い合わせ・回答ページ追加計画
 
 作成日: 2026-12-15（JST）
-状態: 画面の枠組み、設定グループへの直接所属による認可、Rev本人のWorkspace選択を実装済み。問い合わせ側のチケット読み取りも接続済み。Rev回答側も共有チケット読み取りを実装済み（個別共有の実API正例・解除後拒否を確認済み）。Rev公開回答は模擬API・合成画面・テスト組織の実APIで確認済み。グループ共有、本人投稿、再送時の重複防止、権限解除後の拒否も確認した。問い合わせ側の新規起票・追加返信も模擬APIと合成画面で実装確認済み（テスト組織TKT-120で実API作成・本人返信・重複防止・別Workspace拒否も確認済み）。社内Devの基盤は模擬API・合成画面で実装確認済みだが、実APIの委任認証は403で未成立。記事・kon-jp実設定・デプロイは未実施。
+状態: 画面の枠組み、設定グループへの直接所属による認可、Rev本人のWorkspace選択を実装済み。問い合わせ側のチケット読み取りも接続済み。Rev回答側も共有チケット読み取りを実装済み（個別共有の実API正例・解除後拒否を確認済み）。Rev公開回答は模擬API・合成画面・テスト組織の実APIで確認済み。グループ共有、本人投稿、再送時の重複防止、権限解除後の拒否も確認した。問い合わせ側の新規起票・追加返信も模擬APIと合成画面で実装確認済み（テスト組織TKT-120で実API作成・本人返信・重複防止・別Workspace拒否も確認済み）。社内Devの基盤は模擬API・合成画面で実装確認済みだが、実APIの委任認証は403で未成立。記事の一覧・検索・詳細とA/B/内部の境界も模擬API・合成画面で確認済み。実A/B閲覧の正例・kon-jp実設定・デプロイは未実施。
 設計方針の正は[DESIGN.md](DESIGN.md)。要件全体は[アクセス計画書](support-access-plan.md)を参照。
 
 ## 1. 目的と前提
@@ -53,7 +53,7 @@ ID／件名／状態／更新日時           件名・本文・公開返信履�
 | 一覧 | `GET /support/customer/` |
 | 作成フォーム・送信 | `GET/POST /support/customer/tickets/new` |
 | 詳細・追加返信 | `GET /support/customer/tickets/{id}`、`POST .../{id}/replies` |
-| 記事一覧・詳細 | `GET /support/customer/articles`、`GET .../articles/{id}` |
+| 記事一覧・詳細 | `GET /support/customer/articles`、`GET .../articles/view?id=記事DON` |
 
 ## 4. 回答ページ
 
@@ -85,7 +85,7 @@ ID／件名／顧客企業／状態           顧客企業・問い合わせ者�
 | --- | --- |
 | 対応一覧 | `GET /support/operator/` |
 | 詳細・公開回答 | `GET /support/operator/tickets/{id}`、`POST .../{id}/replies` |
-| 記事一覧・詳細 | `GET /support/operator/articles`、`GET .../articles/{id}` |
+| 記事一覧・詳細 | `GET /support/operator/articles`、`GET .../articles/view?id=記事DON` |
 
 ## 5. ページとデータのアクセス制御
 
@@ -151,6 +151,8 @@ Rev本人セッションはサーバーで5分を指定して発行し、選択�
 - 本人／Workspace／共有をサーバーで判定し、別顧客・共有外のアクセスを拒否する。
 
 ### Step 3：記事の参照
+
+2026-12-16: カタログ・閲覧グループと本人APIの両方で判定する一覧・検索・詳細を追加。模擬APIと合成画面で境界を検証した。実APIは内部記事のRev拒否のみ確認し、A/B閲覧の正例は未確認。[記事の検証記録](support-articles-validation.md)。
 
 - 記事A・B・内部の公開先グループを整理する。
 - ページ内の一覧・検索・詳細に本人の閲覧権限を適用する。

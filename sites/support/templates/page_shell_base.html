@@ -18,6 +18,8 @@
   </div>
   {% if shell_workspaces %}
   <form class="workspace-context-fields" method="get">
+    {% if article %}<input type="hidden" name="id" value="{{ article.id }}">{% endif %}
+    {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
     <label for="shell-workspace">企業・ワークスペース
       <select id="shell-workspace" name="workspace" required>
         <option value="">選択してください</option>

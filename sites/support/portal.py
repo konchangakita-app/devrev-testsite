@@ -92,29 +92,30 @@ def load_portal_workspaces(rev_user_id: str, token: str) -> list[PortalWorkspace
             return []
 
 
+def group_scopes(api: httpx.Client, user_id: str, groups: dict[str, list[str]]) -> tuple[str, ...]:
+    """Direct group membership only; callers decide the meaning of each scope."""
+    allowed = []
+    for scope, ids in groups.items():
+        for group_id in ids:
+            if (group_id.split(":")[2:4] != user_id.split(":")[2:4]
+                    or not re.fullmatch(r"don:(?:identity|core):dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:group/[A-Za-z0-9_-]+", group_id)):
+                continue
+            if any((item.get("member") or {}).get("id") == user_id
+                   for item in entries(api, "/groups.members.list", "members", group=group_id)):
+                allowed.append(scope)
+                break
+    return tuple(allowed)
+
+
 def load_group_pages(user_id: str, groups: dict[str, list[str]], token: str) -> tuple[str, ...]:
-    """Resolve direct membership on each request; never retain a partial grant on errors."""
+    """Resolve direct membership on each request; never retain partial grants on errors."""
     if not token:
         return ()
-    allowed = []
     try:
-        with httpx.Client(
-            base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=3,
-        ) as api:
-            for page, ids in groups.items():
-                for group_id in ids:
-                    if (group_id.split(":")[2:4] != user_id.split(":")[2:4]
-                            or not re.fullmatch(r"don:(?:identity|core):dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:group/[A-Za-z0-9_-]+", group_id)):
-                        continue
-                    if any(
-                        (item.get("member") or {}).get("id") == user_id
-                        for item in entries(api, "/groups.members.list", "members", group=group_id)
-                    ):
-                        allowed.append(page)
-                        break
+        with httpx.Client(base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=3) as api:
+            return group_scopes(api, user_id, groups)
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
         return ()
-    return tuple(allowed)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,13 @@
+{% extends "page_shell_base.html" %}
+{% block title %}{{ article.title }}{% endblock %}
+{% block page_heading %}{{ article.title }}{% endblock %}
+{% block page_description %}{{ article.display_id }}{% endblock %}
+{% block workspace_content %}
+<article class="panel workspace-section">
+  <p><a href="/support/{{ shell_page }}/articles?{{ {'workspace': selected_workspace.id}|urlencode }}">← 記事一覧</a></p>
+  {% if article.summary %}<p class="message-body">{{ article.summary }}</p>{% endif %}
+  {% if article.body %}<div class="message-body article-body">{{ article.body }}</div>
+  {% elif not article.resource_url %}<p>この記事の本文表示は準備中です。</p>{% endif %}
+  {% if article.resource_url %}<p><a href="{{ article.resource_url }}" target="_blank" rel="noopener noreferrer">元の記事を開く</a></p>{% endif %}
+</article>
+{% endblock %}
