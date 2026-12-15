@@ -74,7 +74,8 @@ class SupportTest(unittest.TestCase):
         response = self.client.post("/support/login", data={**form, "csrf": csrf(self.client.get("/support/"))})
         self.assertEqual(response.status_code, 401)
         token = login(self.client, "customer-a")
-        self.assertIn("メッセージ", self.client.get("/support/").text)
+        self.assertNotIn('id="composer"', self.client.get("/support/").text)
+        self.assertIn('id="composer"', self.client.get("/support/conversations").text)
         self.assertEqual(self.client.post("/support/logout", data={"csrf": token}).status_code, 200)
         self.assertEqual(self.client.get("/support/chat").status_code, 401)
 
@@ -574,21 +575,17 @@ class SupportTest(unittest.TestCase):
             for username, _, _, workspaces in cases:
                 with self.subTest(username=username), TestClient(preview_app, base_url="https://testserver") as client:
                     signed_out = client.get("/support/")
-                    self.assertNotIn("https://support.devrev.ai/", signed_out.text)
+                    self.assertIn('href="https://support.devrev.ai/en-US/kon-jp/directories"', signed_out.text)
                     self.assertNotIn("https://support.devrev.ai/", signed_out.headers["content-security-policy"])
                     login(client, username)
                     page = client.get("/support/")
                     self.assertEqual(page.status_code, 200)
                     self.assertIn('href="https://support.devrev.ai/en-US/kon-jp/directories"', page.text)
                     self.assertNotIn("directory-read-token", page.text)
-                    self.assertEqual(
-                        "form-action 'self' https://support.devrev.ai/en-US/kon-jp/" in page.headers["content-security-policy"],
-                        bool(workspaces),
-                    )
+                    self.assertNotIn("ワークスペース別チケット", page.text)
+                    self.assertNotIn("ワークスペース別チケット", client.get("/support/conversations").text)
                     for item in (work1, work2, new, default):
                         display_id = item["display_id"]
-                        label = f'{item["account"]["display_name"]} / {item["display_name"]}'
-                        self.assertEqual(f'<option value="{display_id}">{label}</option>' in page.text, item in workspaces)
                         destination = client.get("/support/", params={"portal_workspace": display_id}, follow_redirects=False)
                         self.assertEqual(destination.status_code, 303 if item in workspaces else 404)
                         if item in workspaces:
@@ -597,7 +594,7 @@ class SupportTest(unittest.TestCase):
                     # A newly linked workspace is visible on the next page load, without a deployment.
                     if username == "new-member":
                         directory[f"don:identity:{tenant}:revu/new"].append(work2)
-                        self.assertIn('value="REV-Two">Account A / work2', client.get("/support/").text)
+                        self.assertEqual(client.get("/support/?portal_workspace=REV-Two", follow_redirects=False).status_code, 303)
 
     def test_production_workspace_tickets_check_membership_reporter_and_visibility(self):
         tenant = "dvrv-jp-1:devo/6M2YuzjOnn"
@@ -678,10 +675,11 @@ class SupportTest(unittest.TestCase):
             self.addCleanup(settings.cache_clear)
             with TestClient(preview_app, base_url="https://testserver") as client:
                 login(client, "kon111")
-                self.assertIn('action="/support/tickets"', client.get("/support/").text)
+                self.assertNotIn('action="/support/tickets"', client.get("/support/").text)
                 for choice, visible in ((work1, "TKT-328"), (work3, "TKT-338")):
                     listing = client.get(f"/support/tickets?workspace={choice.id}")
                     self.assertEqual(listing.status_code, 200)
+                    self.assertIn('action="/support/tickets"', listing.text)
                     self.assertIn(f'<option value="{choice.id}" selected>', listing.text)
                     for ticket_id in items:
                         url = f"/support/tickets/{ticket_id}?workspace={choice.id}"
@@ -830,7 +828,8 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_TICKET_REPLY_TOKEN": write_token, "SUPPORT_TICKET_REPLY_FIXTURE": ticket,
             "SUPPORT_TICKET_FIXTURES": f"TKT-12={ticket},TKT-13={other_ticket}",
         }), patch("sites.support.main.ticket_client", side_effect=client_for), patch(
-            "sites.support.conversations.ConversationHistory.sessions", side_effect=lambda account: [account.conversation_id]
+            "sites.support.conversations.ConversationHistory.sessions",
+            side_effect=lambda account, **_options: [account.conversation_id],
         ):
             settings.cache_clear()
             self.addCleanup(settings.cache_clear)

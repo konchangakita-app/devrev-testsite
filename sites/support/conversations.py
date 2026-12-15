@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import HTTPException
 
+from .tickets import token_subject
+
 REFERENCE = re.compile(r"kon-support/([a-f0-9]{32})/(input|result)")
 ANSWER_LABEL = "kon-support-answered"
 FAILURE_LABEL = "kon-support-failed"
@@ -17,6 +19,7 @@ TIMEOUT = "返答の待機時間を過ぎました。時間をおいてもう一
 class ConversationHistory:
     def __init__(self, token: str, conversation_id: str):
         self.conversation_id = conversation_id
+        self.token_subject = token_subject(token)
         self.api = httpx.Client(
             base_url="https://api.devrev.ai",
             headers={"Authorization": f"Bearer {token}"},
@@ -72,33 +75,45 @@ class ConversationHistory:
             pass
         return None
 
-    def sessions(self, account) -> list[str]:
+    def sessions(self, account, *, include_configured: bool = True) -> list[str]:
         registered = []
         for entry in self.entries():
+            if not include_configured and not self.is_registry_author(entry):
+                continue
             if (entry.get("external_ref") or "").startswith("kon-support-session/"):
                 conversation = self.session_conversation(entry, account)
                 if conversation is not None:
                     registered.append((entry.get("created_date") or "", conversation))
         registered.sort(key=lambda session: session[0], reverse=True)
-        configured = [account.conversation_id, *account.conversation_ids]
+        configured = [account.conversation_id]
+        if include_configured:
+            configured.extend(account.conversation_ids)
         sessions = list(dict.fromkeys([*(conversation for _, conversation in registered), *configured]))
         # Numeric CONV identifiers also order older, manually configured sessions.
         if all(conversation.rsplit("/", 1)[-1].isdecimal() for conversation in sessions):
             sessions.sort(key=lambda conversation: int(conversation.rsplit("/", 1)[-1]), reverse=True)
         return sessions
 
-    def session_for_submission(self, account, reference: str) -> str | None:
+    def is_registry_author(self, entry: dict) -> bool:
+        author = entry.get("created_by")
+        return bool(self.token_subject and isinstance(author, dict) and author.get("id") == self.token_subject)
+
+    def session_for_submission(self, account, reference: str, *, trusted_registry: bool = False) -> str | None:
         for entry in self.entries():
             if entry.get("external_ref") == reference:
+                if trusted_registry and not self.is_registry_author(entry):
+                    raise HTTPException(409, "会話の作成予約を確認できませんでした。")
                 conversation = self.session_conversation(entry, account)
                 if conversation is not None:
                     return conversation
                 raise HTTPException(503, "会話の作成結果を確認中です。時間をおいて履歴をご確認ください。")
         return None
 
-    def create_session(self, account, submission: str, *, author_token: str | None = None) -> str:
+    def create_session(
+        self, account, submission: str, *, author_token: str | None = None, trusted_registry: bool = False,
+    ) -> str:
         reference = "kon-support-session/" + submission
-        existing = self.session_for_submission(account, reference)
+        existing = self.session_for_submission(account, reference, trusted_registry=trusted_registry)
         if existing is not None:
             return existing
         # The unique timeline reference claims this submission before creating a CONV.
@@ -112,7 +127,7 @@ class ConversationHistory:
             reservation = self.request("POST", "/timeline-entries.create", json=claim)
         except HTTPException as exc:
             if exc.status_code == 409:
-                existing = self.session_for_submission(account, reference)
+                existing = self.session_for_submission(account, reference, trusted_registry=trusted_registry)
                 if existing is not None:
                     return existing
             raise
@@ -136,7 +151,7 @@ class ConversationHistory:
             })
             response.raise_for_status()
         except (httpx.HTTPError, ValueError):
-            existing = self.session_for_submission(account, reference)
+            existing = self.session_for_submission(account, reference, trusted_registry=trusted_registry)
             if existing is not None:
                 return existing
             raise HTTPException(502, "会話の保存結果を確認できませんでした。履歴をご確認ください。") from None

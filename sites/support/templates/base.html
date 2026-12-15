@@ -9,17 +9,22 @@
 <body>
 <header class="site-header">
   <div class="header-inner">
-    <a class="brand" href="/"><strong>KON GROUP</strong><span>サポート</span></a>
-    {% if account %}
-    <nav aria-label="サポートメニュー">
-      <span aria-label="ログイン中のユーザー">{{ account.username }} · {{ 'Rev（お客様）' if account.role == 'rev' else 'Dev（サポート担当）' }}</span>
-      {% if not ticket_local %}<a href="/support/" {% if request.url.path == '/support/' %}aria-current="page"{% endif %}>会話</a>{% endif %}
+    <nav class="brand" aria-label="サポートメニュー">
+      <a href="/"><strong>KON GROUP</strong></a>
+      <a href="/support/" {% if request.url.path == '/support/' %}aria-current="page"{% endif %}>サポート</a>
+      {% if account %}
+      {% if not ticket_local %}<a href="/support/conversations" {% if request.url.path == '/support/conversations' %}aria-current="page"{% endif %}>チャット</a>{% endif %}
       {% if tickets_enabled %}<a href="/support/tickets" {% if request.url.path.startswith('/support/tickets') %}aria-current="page"{% endif %}>チケット</a>{% endif %}
+      {% endif %}
+    </nav>
+    {% if account %}
+    <div class="account-controls">
+      <span aria-label="ログイン中のユーザー">{{ account.username }} · {{ 'Rev（お客様）' if account.role == 'rev' else 'Dev（サポート担当）' }}</span>
       <form method="post" action="/support/logout">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="quiet" type="submit">ログアウト</button>
       </form>
-    </nav>
+    </div>
     {% endif %}
   </div>
 </header>

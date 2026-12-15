@@ -5,6 +5,7 @@ from hashlib import sha256
 from hmac import digest
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 from uuid import uuid4
 
 import httpx
@@ -87,11 +88,8 @@ async def prevent_caching(request: Request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    form_action = "form-action 'self'"
-    if getattr(request.state, "has_portal_workspace_picker", False):
-        form_action += f" {CUSTOMER_PORTAL}/"
     response.headers["Content-Security-Policy"] = (
-        f"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; {form_action}"
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
     return response
 
@@ -151,8 +149,10 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
     return templates.TemplateResponse(
         request,
         template,
-        {"csrf": request.session["csrf"], "demo": cfg.mode == "demo", "read_only": cfg.production_read_only,
+        {"csrf": request.session["csrf"], "demo": cfg.mode == "demo",
+         "portal_url": f"{CUSTOMER_PORTAL}/directories" if cfg.production_read_only else None,
          "chat_read_only": cfg.production_read_only and not cfg.production_chat_enabled,
+         "conversation_creation_enabled": cfg.mode == "conversation-preview" or cfg.production_chat_enabled,
          "tickets_enabled": cfg.tickets_enabled, "ticket_local": cfg.mode == "ticket-local", **context},
         status_code=status_code,
     )
@@ -184,53 +184,60 @@ def home(
     cfg = settings()
     if account and cfg.mode == "ticket-local":
         return RedirectResponse("/support/tickets", status_code=303)
+    if account and portal_workspace is not None:
+        return RedirectResponse(find_workspace(available_workspaces(cfg, account), portal_workspace).url, status_code=303)
+    if account and conversation is not None:
+        return RedirectResponse("/support/conversations?" + urlencode({"conversation": conversation}), status_code=303)
+    return render(request, "home.html" if account else "login.html", account=account)
+
+
+@app.get("/conversations", response_class=HTMLResponse)
+def conversations(request: Request, account: OptionalAccount, conversation: str | None = None):
+    if account is None:
+        return RedirectResponse("/support/", status_code=303)
+    cfg = settings()
+    if cfg.mode == "ticket-local":
+        return RedirectResponse("/support/tickets", status_code=303)
     sessions = []
     selected = None
-    portal_url = None
-    workspaces = []
     if isinstance(account, PreviewAccount):
-        if cfg.production_read_only:
-            sessions = [account.conversation_id]
-            if account.role == "rev":
-                portal_url = f"{CUSTOMER_PORTAL}/directories"
-                workspaces = available_workspaces(cfg, account)
-        else:
+        sessions = [account.conversation_id]
+        if not cfg.production_read_only or cfg.production_chat_enabled:
             with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
-                sessions = history.sessions(account)
-        selected = conversation or sessions[0]
+                sessions = history.sessions(account, include_configured=not cfg.production_read_only)
+        selected = conversation or (account.conversation_id if cfg.production_read_only else sessions[0])
         if selected not in sessions:
             raise HTTPException(404, "会話が見つかりません。")
-    if portal_workspace is not None:
-        return RedirectResponse(find_workspace(workspaces, portal_workspace).url, status_code=303)
-    request.state.has_portal_workspace_picker = bool(workspaces)
-    return render(request, "chat.html" if account else "login.html", account=account,
-                  conversations=sessions, selected_conversation=selected, new_conversation_submission=uuid4().hex,
-                  portal_url=portal_url, workspaces=workspaces, selected_workspace=None)
+    return render(request, "chat.html", account=account, conversations=sessions,
+                  selected_conversation=selected, new_conversation_submission=uuid4().hex)
 
 
 @app.post("/conversations", dependencies=[Depends(enabled), Depends(csrf_guard)])
 def new_conversation(account: SignedIn, submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
-    if not isinstance(account, PreviewAccount) or account.role != "rev" or settings().mode != "conversation-preview":
-        raise HTTPException(403, "会話を作成する権限がありません。")
     cfg = settings()
+    if (not isinstance(account, PreviewAccount) or account.role != "rev"
+            or not (cfg.mode == "conversation-preview" or cfg.production_chat_enabled)):
+        raise HTTPException(403, "会話を作成する権限がありません。")
     author_token = None
-    if cfg.preview_rev_aat:
+    if cfg.production_chat_enabled or cfg.preview_rev_aat:
         with ticket_client(cfg.conversation_token) as api:
             author_token = PreviewTickets(cfg, api).rev_session(account)
     with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
-        conversation = history.create_session(account, submission, author_token=author_token)
-    from urllib.parse import urlencode
-    return RedirectResponse("/support/?" + urlencode({"conversation": conversation}), status_code=303)
+        conversation = history.create_session(
+            account, submission, author_token=author_token, trusted_registry=cfg.production_read_only,
+        )
+    return RedirectResponse("/support/conversations?" + urlencode({"conversation": conversation}), status_code=303)
 
 
 def authorized_conversation(account, conversation):
     selected = conversation or account.conversation_id
     if selected == account.conversation_id:
         return selected
-    if settings().production_read_only:
+    cfg = settings()
+    if cfg.production_read_only and not cfg.production_chat_enabled:
         raise HTTPException(404, "会話が見つかりません。")
-    with ConversationHistory(settings().conversation_token, account.conversation_id) as history:
-        if selected not in history.sessions(account):
+    with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
+        if selected not in history.sessions(account, include_configured=not cfg.production_read_only):
             raise HTTPException(404, "会話が見つかりません。")
     return selected
 

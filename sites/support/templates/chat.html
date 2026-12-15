@@ -1,20 +1,13 @@
 {% extends "base.html" %}
-{% block title %}会話{% endblock %}
+{% block title %}チャット{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <h1>サポートとの会話</h1>
+  <h1>チャット</h1>
   {% if demo %}<p>ローカルデモではメッセージにテスト用の返答が届きます。</p>{% endif %}
 </div>
-{% if portal_url %}
-<section class="panel portal-workspaces" aria-labelledby="portal-heading">
-  <h2 id="portal-heading">ワークスペース別チケット</h2>
-  {% include "workspace_picker.html" %}
-  <p><a href="{{ portal_url }}">DevRev顧客ポータルを開く</a></p>
-</section>
-{% endif %}
 {% if conversations %}
 <div class="conversation-controls">
-  <form method="get" action="/support/">
+  <form method="get" action="/support/conversations">
     <label for="conversation">会話セッション</label>
     <div class="conversation-picker">
       <select id="conversation" name="conversation">
@@ -25,11 +18,11 @@
       <button type="submit">表示</button>
     </div>
   </form>
-  {% if account.role == 'rev' and not read_only %}
+  {% if account.role == 'rev' and conversation_creation_enabled %}
   <form method="post" action="/support/conversations">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="submission" value="{{ new_conversation_submission }}">
-    <button type="submit">新しいセッションを開始</button>
+    <button type="submit">新しい会話を開始</button>
   </form>
   {% endif %}
 </div>
@@ -49,7 +42,7 @@
     </div>
   </form>
   {% else %}<p>保存済みの会話履歴です。</p><span id="send-status" role="status"></span>{% endif %}
-  <noscript><p>会話画面を使うにはJavaScriptを有効にしてください。</p></noscript>
+  <noscript><p>チャットを使うにはJavaScriptを有効にしてください。</p></noscript>
 </section>
 <script defer src="/support/static/chat.js"></script>
 {% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}サポートトップ{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>サポートトップ</h1></div>
+{% if portal_url %}
+<section class="panel">
+  <a href="{{ portal_url }}" target="_blank" rel="noopener">DevRev顧客ポータルを開く</a>
+</section>
+{% endif %}
+{% endblock %}

@@ -13,5 +13,6 @@
     <label>パスワード<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
     <button type="submit">ログイン</button>
   </form>
+  {% if portal_url %}<p><a href="{{ portal_url }}" target="_blank" rel="noopener">DevRev顧客ポータルを開く</a></p>{% endif %}
 </section>
 {% endblock %}

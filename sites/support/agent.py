@@ -116,18 +116,16 @@ def receive(db: Session | None, payload: dict, cfg: SupportSettings) -> dict:
         account = next((item for item in cfg.configured_accounts if item.id == account_id), None)
         if account is None:
             raise HTTPException(404)
-        if cfg.production_read_only:
-            if not cfg.production_chat_enabled or metadata.get("support_conversation") is not None:
-                raise HTTPException(404)
-            with ConversationHistory(cfg.conversation_token, account.conversation_id) as history:
-                history.finish(turn_id, answer, failed=failed, private_to=account.devrev_user_id)
-            return {"ok": True}
+        if cfg.production_read_only and not cfg.production_chat_enabled:
+            raise HTTPException(404)
         selected = metadata.get("support_conversation") or account.conversation_id
-        with ConversationHistory(cfg.conversation_token, account.conversation_id) as registry:
-            if selected != account.conversation_id and selected not in registry.sessions(account):
-                raise HTTPException(404)
+        if selected != account.conversation_id:
+            with ConversationHistory(cfg.conversation_token, account.conversation_id) as registry:
+                if selected not in registry.sessions(account, include_configured=not cfg.production_read_only):
+                    raise HTTPException(404)
         with ConversationHistory(cfg.conversation_token, selected) as history:
-            history.finish(turn_id, answer, failed=failed)
+            history.finish(turn_id, answer, failed=failed,
+                           private_to=account.devrev_user_id if cfg.production_read_only else None)
     else:
         complete_turn(db, turn_id, account_id, cfg.mode, "failed" if failed else "answered", answer)
     return {"ok": True}
