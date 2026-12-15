@@ -19,6 +19,8 @@
 
 グループ設計・URL・ロールの最終採用は、正式API経路と失効条件を確定してから行う。
 
+追記: [標準画面の後続検証](support-portal-validation.md)でポータル・PLuGの一覧・詳細・返信を確認した。Rev公開返信後のneeds_response変化とメール未着の観測があり、通知・SLA上も運営側の回答として成立するかは未確定。
+
 ## テスト対象
 
 実行識別子は `rev-operator-validation-20261215-c3a6a720`。
