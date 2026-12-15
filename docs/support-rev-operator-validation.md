@@ -2,9 +2,11 @@
 
 検証日: 2026-12-15（JST）
 対象: テスト組織 `kon-testtest-111`（`dvrv-jp-1:devo/6hZMP4Zkll`）
-状態: 本人・第三者・共同問い合わせ者のAPI比較完了。グループ共有・Workspace・画面・通知は未検証。
+状態: 一次検証の記録。続く個別／グループ共有・Workspace指定・SIerの実測は[二次検証](support-workspace-sharing-validation.md)を参照。画面・通知は未検証。
 
 ## 結論
+
+追記: 二次検証ではWorkspace指定と共有を組み合わせると、Reported byを変更せずRev本人名義で返信できた。以下の共同問い合わせ者方式は初期比較として残す。採用候補は[二次検証の結論](support-workspace-sharing-validation.md#結論と採用候補)。
 
 **Rev本人でコメントを投稿できる。ただし無関係なRevは回答できず、RevをOwnerには指定できなかった。** `Reported by` に追加したRevは公開APIで本人名義の返信ができ、外すと再び拒否された。
 
