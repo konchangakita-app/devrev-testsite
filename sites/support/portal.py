@@ -145,3 +145,27 @@ def workspace_session_context(api: httpx.Client, workspace: PortalWorkspace) -> 
     if account.get("id") != account_id or not all(isinstance(ref, str) and ref.strip() for ref in (account_ref, workspace_ref)):
         raise ValueError("Existing workspace references are required")
     return WorkspaceSessionContext(workspace.devrev_id, account_ref, workspace_ref, account_id)
+
+
+def load_staff_workspaces(user_id: str, assigned: list[str], token: str) -> list[PortalWorkspace]:
+    """Dev scope comes from explicit assignment, never an org-wide directory listing."""
+    if not token:
+        return []
+    tenant = ":".join(user_id.split(":")[:4])
+    result = []
+    try:
+        with httpx.Client(base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=3) as api:
+            for ident in dict.fromkeys(assigned):
+                if not ident.startswith(f"{tenant}:revo/"):
+                    continue
+                response = api.get("/rev-orgs.get", params={"id": ident})
+                response.raise_for_status()
+                ws = response.json()["rev_org"]
+                account = ws.get("account") or {}
+                if (ws.get("id") != ident or not WORKSPACE_DISPLAY_ID.fullmatch(ws.get("display_id", ""))
+                        or not account.get("id", "").startswith(f"{tenant}:account/")):
+                    raise ValueError("Workspace mismatch")
+                result.append(PortalWorkspace(ws["display_id"], ident, ws["display_name"], account.get("display_name", "")))
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
+        return []
+    return result

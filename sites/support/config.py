@@ -66,6 +66,11 @@ class SupportSettings(BaseSettings):
     operator_replies_enabled: bool = False
     operator_reply_tickets: list[str] = Field(default_factory=list)
     operator_workspace_access: dict[str, list[str]] = Field(default_factory=dict)
+    staff_enabled: bool = False
+    staff_ticket_reads_enabled: bool = False
+    staff_replies_enabled: bool = False
+    staff_identity_token: SecretStr = SecretStr("")
+    staff_workspace_access: dict[str, list[str]] = Field(default_factory=dict)
     preview_session_key: str = ""
     conversation_token: str = ""
     portal_directory_token: SecretStr = SecretStr("")
@@ -99,6 +104,8 @@ class SupportSettings(BaseSettings):
         accounts = self.configured_accounts
         if not self.production_read_only and any(not account.password_hash for account in accounts):
             raise ValueError("Configured preview accounts require a password hash")
+        if self.production_read_only and any(account.role == "dev" and not account.password_hash for account in accounts):
+            raise ValueError("Configured staff accounts require a password hash")
         for name in ("id", "username", "devrev_user_id", "conversation_id"):
             values = [value for account in accounts if (value := getattr(account, name)) is not None]
             if len(set(values)) != len(values):
@@ -171,10 +178,12 @@ class SupportSettings(BaseSettings):
             accounts = self.configured_accounts
             return (
                 os.environ.get("VERCEL_ENV") == "production"
-                and bool(accounts and self.production_rev_token)
+                and bool(accounts)
                 and all(
-                    account.role == "rev" and account.conversation_id
-                    and account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
+                    account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
+                    and ((account.role == "rev" and account.conversation_id and self.production_rev_token)
+                         or (account.role == "dev" and self.staff_enabled and account.password_hash
+                             and self.staff_identity_token.get_secret_value()))
                     for account in accounts
                 )
             )

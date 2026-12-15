@@ -27,10 +27,11 @@ from shared.database import get_db
 from .agent import FAILURE, execute, matches, router as agent_router
 from .config import PreviewAccount, SupportSettings, settings
 from .conversations import ConversationHistory
-from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces, load_group_pages
+from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces, load_group_pages, load_staff_workspaces
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
 from .customers import CustomerTickets
+from .staff import StaffTickets, create_staff_session
 from .operators import OperatorTickets
 from .tickets import PreviewTickets, token_subject
 
@@ -126,6 +127,8 @@ def account_for(request: Request, db: Db, _: Annotated[None, Depends(enabled)]) 
     if cfg.uses_configured_accounts:
         account = next((account for account in cfg.configured_accounts if account.id == account_id), None)
         if account and cfg.production_read_only:
+            if account.role == "dev":
+                return account if cfg.staff_enabled else None
             member = restaurant_member(account)
             return account.model_copy(update={"rev_user_ref": member.email}) if member else None
         return account
@@ -148,7 +151,8 @@ def page_shells_for(cfg: SupportSettings, account: SupportAccount | None) -> tup
     if not cfg.page_shells_enabled or account is None:
         return ()
     if cfg.page_groups:
-        return load_group_pages(account.devrev_user_id, cfg.page_groups, cfg.portal_directory_token.get_secret_value())
+        pages = load_group_pages(account.devrev_user_id, cfg.page_groups, cfg.portal_directory_token.get_secret_value())
+        return tuple(page for page in pages if account.role != "dev" or not cfg.production_read_only or page == "operator")
     if account.devrev_user_id in cfg.page_shell_access:
         return tuple(cfg.page_shell_access[account.devrev_user_id])
     if cfg.mode == "demo":
@@ -160,20 +164,26 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
     if "csrf" not in request.session:
         request.session["csrf"] = secrets.token_urlsafe(32)
     cfg = settings()
+    current = context.get("account")
+    staff_view = cfg.production_read_only and ((current is not None and current.role == "dev")
+                  or (current is None and not any(a.role == "rev" for a in cfg.configured_accounts)))
     return templates.TemplateResponse(
         request,
         template,
         {"csrf": request.session["csrf"], "demo": cfg.mode == "demo",
-         "portal_url": f"{CUSTOMER_PORTAL}/directories" if cfg.production_read_only else None,
+         "portal_url": f"{CUSTOMER_PORTAL}/directories" if cfg.production_read_only and not staff_view else None,
+         "staff_production": staff_view,
          "chat_read_only": cfg.production_read_only and not cfg.production_chat_enabled,
          "conversation_creation_enabled": cfg.mode == "conversation-preview" or cfg.production_chat_enabled,
          "page_shells": context["page_shells"] if "page_shells" in context else page_shells_for(cfg, context.get("account")),
-         "tickets_enabled": cfg.tickets_enabled, "ticket_local": cfg.mode == "ticket-local", **context},
+         "tickets_enabled": False if staff_view else cfg.tickets_enabled,
+         "ticket_local": cfg.mode == "ticket-local", **context},
         status_code=status_code,
     )
 
 
 def csrf_guard(request: Request, csrf: Annotated[str, Form(max_length=128)]) -> None:
+    enabled()
     if not matches(csrf, request.session.get("csrf", "")):
         raise HTTPException(403, "フォームを開き直してください。")
 
@@ -197,6 +207,8 @@ def home(
     portal_workspace: str | None = None,
 ):
     cfg = settings()
+    if account and cfg.production_read_only and account.role == "dev":
+        return RedirectResponse("/support/operator/", status_code=303)
     if account and cfg.mode == "ticket-local":
         return RedirectResponse("/support/tickets", status_code=303)
     if account and portal_workspace is not None:
@@ -207,6 +219,12 @@ def home(
 
 
 def operator_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[PortalWorkspace]:
+    if isinstance(account, PreviewAccount) and account.role == "dev":
+        if (not cfg.production_read_only or not cfg.staff_enabled or not cfg.staff_ticket_reads_enabled
+                or not cfg.page_groups.get("operator") or not cfg.page_workspaces_enabled):
+            raise HTTPException(503, "社内担当者の設定をご確認ください。")
+        return load_staff_workspaces(account.devrev_user_id, cfg.staff_workspace_access.get(account.devrev_user_id, []),
+                                     cfg.portal_directory_token.get_secret_value())
     if (not cfg.production_read_only or not isinstance(account, PreviewAccount) or account.role != "rev"
             or not cfg.page_groups.get("operator") or not cfg.page_workspaces_enabled
             or not cfg.operator_ticket_reads_enabled or not cfg.portal_directory_token.get_secret_value()):
@@ -214,6 +232,10 @@ def operator_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[P
     assigned = cfg.operator_workspace_access.get(account.devrev_user_id, [])
     return [choice for choice in load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
             if choice.devrev_id in assigned]
+
+
+def operator_service(cfg: SupportSettings, api: httpx.Client, account: PreviewAccount, workspace: PortalWorkspace):
+    return StaffTickets(cfg, api, account, workspace) if account.role == "dev" else OperatorTickets(cfg, api, account, workspace)
 
 
 def customer_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[PortalWorkspace]:
@@ -246,7 +268,7 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
     workspaces = []
     if cfg.page_workspaces_enabled and account.role == "rev" and not ((page == "operator" and cfg.operator_ticket_reads_enabled) or (page == "customer" and cfg.customer_ticket_reads_enabled)):
         workspaces = load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
-    operator_reads = page == "operator" and cfg.operator_ticket_reads_enabled
+    operator_reads = page == "operator" and (cfg.staff_ticket_reads_enabled if account.role == "dev" else cfg.operator_ticket_reads_enabled)
     if operator_reads:
         workspaces = operator_workspaces(cfg, account)
     if page == "customer" and cfg.customer_ticket_reads_enabled:
@@ -279,7 +301,7 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
             raise HTTPException(404, "ワークスペースを選択してください。")
         if selected:
             with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
-                reader = OperatorTickets(cfg, api, account, selected)
+                reader = operator_service(cfg, api, account, selected)
                 items = reader.listing()
                 if ticket:
                     selected_ticket, replies = reader.detail(ticket)
@@ -314,7 +336,7 @@ def operator_reply(
     submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
 ):
     cfg = settings()
-    if not cfg.page_shells_enabled or not cfg.operator_replies_enabled:
+    if not cfg.page_shells_enabled or not (cfg.staff_replies_enabled if account.role == "dev" else cfg.operator_replies_enabled):
         raise HTTPException(404)
     if "operator" not in page_shells_for(cfg, account):
         raise HTTPException(403, "回答ページを開く権限がありません。")
@@ -323,7 +345,7 @@ def operator_reply(
     selected = find_workspace(operator_workspaces(cfg, account), workspace)
     message = clean_message(message)
     with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
-        OperatorTickets(cfg, api, account, selected).reply_to_shared(ticket_id, message, submission)
+        operator_service(cfg, api, account, selected).reply_to_shared(ticket_id, message, submission)
     return RedirectResponse("/support/operator/?" + urlencode({"workspace": workspace, "ticket": ticket_id}), status_code=303)
 
 
@@ -376,6 +398,8 @@ def conversations(request: Request, account: OptionalAccount, conversation: str 
     if account is None:
         return RedirectResponse("/support/", status_code=303)
     cfg = settings()
+    if cfg.production_read_only and account.role == "dev":
+        raise HTTPException(403, "社内担当者はサポート対応ページをご利用ください。")
     if cfg.mode == "ticket-local":
         return RedirectResponse("/support/tickets", status_code=303)
     sessions = []
@@ -410,6 +434,8 @@ def new_conversation(account: SignedIn, submission: Annotated[str, Form(pattern=
 
 
 def authorized_conversation(account, conversation):
+    if settings().production_read_only and account.role == "dev":
+        raise HTTPException(403, "サポート対応ページをご利用ください。")
     selected = conversation or account.conversation_id
     if selected == account.conversation_id:
         return selected
@@ -436,12 +462,15 @@ def login(
     else:
         account = db.scalar(select(Account).where(Account.username == name))
     password_hash = account.password_hash if account else None
-    if account and cfg.production_read_only:
+    if account and cfg.production_read_only and account.role == "rev":
         member = restaurant_member(account)
         password_hash = member.password_hash if member else None
     valid = check_password_hash(password_hash or DUMMY_HASH, password)
     if account is None or not valid:
         return render(request, "login.html", account=None, status_code=401, error="ユーザー名またはパスワードをご確認ください。")
+    if cfg.production_read_only and account.role == "dev":
+        with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+            create_staff_session(cfg, api, account)
     request.session.clear()
     request.session["account_id"] = account.id
     return RedirectResponse("/support/", status_code=303)
@@ -620,6 +649,8 @@ def tickets(request: Request, account: OptionalAccount, db: Db, workspace: str =
     if account is None:
         return RedirectResponse("/support/", status_code=303)
     cfg = settings()
+    if cfg.production_read_only and account.role == "dev":
+        raise HTTPException(403, "社内担当者はサポート対応ページをご利用ください。")
     if not cfg.tickets_enabled:
         raise HTTPException(404)
     workspaces = available_workspaces(cfg, account)
@@ -689,6 +720,8 @@ def ticket_detail(request: Request, account: OptionalAccount, db: Db, ticket_id:
     if account is None:
         return RedirectResponse("/support/", status_code=303)
     cfg = settings()
+    if cfg.production_read_only and account.role == "dev":
+        raise HTTPException(403, "社内担当者はサポート対応ページをご利用ください。")
     if not cfg.tickets_enabled:
         raise HTTPException(404)
     selected_workspace = find_workspace(available_workspaces(cfg, account), workspace) if workspace else None

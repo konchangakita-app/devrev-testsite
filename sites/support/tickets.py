@@ -514,7 +514,7 @@ class PreviewTickets:
                     continue
                 if (entry.get("object") == work["id"] and entry.get("type") == "timeline_comment"
                         and entry.get("visibility") == "external" and entry.get("body") == message
-                        and self.is_rev_author(entry, account)):
+                        and self.is_public_author(entry, account)):
                     return True
                 raise HTTPException(409, "同じ送信IDで別の回答が保存されています。")
             return False
@@ -529,7 +529,7 @@ class PreviewTickets:
             entry = response.json().get("timeline_entry") or {}
             if (entry.get("object") != work["id"] or entry.get("type") != "timeline_comment"
                     or entry.get("visibility") != "external" or entry.get("body") != message
-                    or not self.is_rev_author(entry, account)):
+                    or not self.is_public_author(entry, account)):
                 raise HTTPException(502, "保存結果の公開範囲と投稿者を確認できませんでした。履歴をご確認ください。")
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in {400, 409} and existing():
@@ -603,3 +603,11 @@ class PreviewTickets:
             author.get("type") == "rev_user" and isinstance(user_id, str)
             and matches_rev_subject(user_id, account.devrev_user_id)
         )
+
+
+    @staticmethod
+    def is_public_author(entry: dict, account: PreviewAccount) -> bool:
+        if account.role == "rev":
+            return PreviewTickets.is_rev_author(entry, account)
+        author = entry.get("created_by") or {}
+        return author.get("type") == "dev_user" and author.get("id") == account.devrev_user_id

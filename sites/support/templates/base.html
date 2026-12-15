@@ -14,8 +14,8 @@
       <a href="/"><strong>KON GROUP</strong></a>
       <a href="/support/" {% if request.url.path == '/support/' %}aria-current="page"{% endif %}>サポート</a>
       {% if account %}
-      {% if not ticket_local %}<a href="/support/conversations" {% if request.url.path == '/support/conversations' %}aria-current="page"{% endif %}>チャット</a>{% endif %}
-      {% if tickets_enabled %}<a href="/support/tickets" {% if request.url.path.startswith('/support/tickets') %}aria-current="page"{% endif %}>チケット</a>{% endif %}
+      {% if not ticket_local and not staff_production %}<a href="/support/conversations" {% if request.url.path == '/support/conversations' %}aria-current="page"{% endif %}>チャット</a>{% endif %}
+      {% if tickets_enabled and not staff_production %}<a href="/support/tickets" {% if request.url.path.startswith('/support/tickets') %}aria-current="page"{% endif %}>チケット</a>{% endif %}
       {% if 'customer' in page_shells %}<a href="/support/customer/" {% if shell_page == 'customer' %}aria-current="page"{% endif %}>お問い合わせ</a>{% endif %}
       {% if 'operator' in page_shells %}<a href="/support/operator/" {% if shell_page == 'operator' %}aria-current="page"{% endif %}>サポート対応</a>{% endif %}
       {% endif %}
