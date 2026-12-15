@@ -65,10 +65,62 @@
 
 記事・グループ・公開先・共有・所属への書き込みはない。上記は既存記事と当該本人セッションの結果で、全Revが全外部記事を読めないという結論ではない。
 
+## 実API追加確認（2026-12-16）
+
+同じSIer本人・顧客A Workspaceで、既存のpublished/External 15件を比較した。
+
+| DevRev側の既存共有先 | 件数 | 本人のinternal/articles.get |
+| --- | --- | --- |
+| Customersを含む | 8 | 全件200 |
+| Devだけへの共有または共有先なし | 7 | 全件403 |
+
+ART-38の共有先はAll Users（member_type=dev_user）で、Customersではなかった。ART-38のpublic articles.getも本人では403。したがって、先の403だけでRev向け取得経路の不成立とは判断しない。ART-39の内部記事は引き続き本人403だった。
+
+公式資料も、External・PublishedだけでなくVisible toによる顧客グループ指定を説明している。
+
+- [Customer portal roles, groups, and access control](https://support.devrev.ai/en-US/devrev/article/ksqU6FO0-customer-portal-roles-groups-and-access-control)
+- [Articles - Knowledge Management in DevRev](https://support.devrev.ai/en-US/devrev/article/CsHTBzn7-articles-knowledge-management-in-devrev)
+
+### サイトの記事処理への接続
+
+実APIのArticleReaderを、次の**プロセス内だけの仮設定**で実行した。DevRevの記事・共有先・グループ所属は変更していない。
+
+- ART-26をA、ART-19をB、ART-39をinternalとするテスト用カタログ。
+- 全区分の追加閲覧グループを既存Customers（group/default1）とし、SIerの実所属をAPI確認。
+- 同一SIer本人・Workspaceでcustomer/operatorそれぞれのArticleReaderを実行。
+
+| 確認 | 結果 |
+| --- | --- |
+| customer一覧 | ART-26のみ |
+| operator一覧 | ART-26・ART-19 |
+| 両ページのA詳細・タイトル検索 | 成功 |
+| customerのB直接詳細 | 404 |
+| 両ページの内部記事直接詳細 | 404 |
+| 内部記事を本人APIで直接取得 | 403 |
+
+これは実APIでの取得正例とサイト側の区分上限の確認。SIerに回答ページの業務権限を与えたものではなく、ルートのログイン・担当Workspace許可は今回の直接クラス呼び出しの検証範囲に含めない。ART-19は元々Customers向けなので、DevRev側でのB専用公開・非オペレーター拒否の正例には数えない。
+
+### 本文形式の制約
+
+取得に成功した8件のextracted_contentは文字列ではなく配列だった。ART-26で配列の要素はファイル名・種類・サイズ・ID・original_url・preview_url等の添付メタデータだった。本文文字列の配列と解釈して連結しない。
+
+現在のArticleReaderは添付を取得しないため、確認したA/Bのbodyは空文字列。タイトル・概要による一覧・検索・詳細の取得正例であり、本文表示の受け入れ完了ではない。添付URLは出力・転記・取得していない。
+
+### 次の専用フィクスチャ検証
+
+テスト組織だけに、合成本文のA/B記事各1件とRev用閲覧グループ2個を用意する案。既存記事・本番kon-jpには触れない。
+
+1. A閲覧グループに架空SIerと架空オペレーター、B閲覧グループに架空オペレーターのみを所属させる。
+2. A/Bの記事をそれぞれのグループだけへ公開し、両本人セッションで直接APIとArticleReaderの一覧・検索・詳細を確認する。
+3. B所属または公開先を解除し、同じセッションで再取得が拒否されることを確認する。
+4. 一時所属・共有を解除し、検証記事を非公開にして後片付けの状態を確認する。
+
+この段階では専用フィクスチャは未作成。グループ3・4はいずれも空で、既存のB専用共有記事は今回のpublished/External一覧にはなかった。外部書き込みは行っていない。
+
 ## 公開前の残件
 
 - kon-jpのカタログ・A/B/社員閲覧グループDONとDevRev側の公開先を確定する。
-- 本人が閲覧できるA/B記事の実API正例と、区分をまたぐ拒否・公開先解除後の失効を確認する。Rev向け記事取得の正式なAPI契約も確認する。
+- 専用A/B記事でDevRev側のB公開先による非オペレーター拒否と、公開先・所属解除後の失効を確認する。既存Customers記事の本人取得とサイト側区分上限の正例は上記で確認済み。Rev向け記事取得の正式なAPI契約も確認する。
 - Dev内部記事の実API正例は、[Dev本人認証の課題](support-staff-validation.md)を解消してから検証する。
 - リッチ本文・添付ファイル・直接の元URLは、対応形式と元システムの認可を別途確認する。AI検索への権限適用は未実装。
 
