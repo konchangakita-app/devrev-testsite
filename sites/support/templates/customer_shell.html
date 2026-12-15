@@ -7,6 +7,18 @@
   <div class="workspace-primary">
     <details class="panel new-inquiry">
       <summary><span><strong>新しいお問い合わせ</strong><small>件名と内容を入力して相談する</small></span><span class="summary-plus" aria-hidden="true">＋</span></summary>
+      {% if customer_create_enabled %}
+      <form class="inquiry-form" action="/support/customer/tickets/new" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="workspace" value="{{ selected_workspace.id }}">
+        <input type="hidden" name="submission" value="{{ customer_create_submission }}">
+        <label for="inquiry-subject">件名</label>
+        <input id="inquiry-subject" name="title" maxlength="160" required>
+        <label for="inquiry-body">お問い合わせ内容</label>
+        <textarea id="inquiry-body" name="body" rows="5" maxlength="4000" required></textarea>
+        <div class="shell-composer-footer"><span>選択した企業・ワークスペースへ、ご自身の名義で送信します。</span><button type="submit">お問い合わせを送信</button></div>
+      </form>
+      {% else %}
       <div class="inquiry-form">
         <label for="inquiry-subject">件名</label>
         <input id="inquiry-subject" placeholder="お問い合わせの件名" disabled>
@@ -14,6 +26,7 @@
         <textarea id="inquiry-body" rows="5" placeholder="お困りの状況や確認したいことを入力してください。" disabled></textarea>
         <div class="shell-composer-footer"><span>受付開始までお待ちください。</span><button type="button" disabled>お問い合わせを送信</button></div>
       </div>
+      {% endif %}
     </details>
     <section class="panel workspace-section" aria-labelledby="inquiries-title">
       <div class="section-heading"><div><h2 id="inquiries-title">お問い合わせ一覧</h2><p>ご自身が送信したお問い合わせを確認できます。</p></div><span class="item-count">{{ shell_tickets|length }}件</span></div>
@@ -50,11 +63,22 @@
       {% else %}
       <div class="selection-placeholder"><span aria-hidden="true">↗</span><p>一覧からお問い合わせを選択してください。</p></div>
       {% endif %}
+      {% if customer_reply_enabled %}
+      <form class="shell-composer" action="/support/customer/tickets/{{ shell_ticket.id }}/replies" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="workspace" value="{{ selected_workspace.id }}">
+        <input type="hidden" name="submission" value="{{ customer_reply_submission }}">
+        <label for="customer-reply">追加メッセージ</label>
+        <textarea id="customer-reply" name="message" rows="3" maxlength="4000" required></textarea>
+        <div class="shell-composer-footer"><span>サポート担当に送信されます。</span><button type="submit">メッセージを送信</button></div>
+      </form>
+      {% else %}
       <div class="shell-composer">
         <label for="customer-reply">追加メッセージ</label>
         <textarea id="customer-reply" rows="3" placeholder="追加メッセージ機能を準備しています。" disabled></textarea>
         <div class="shell-composer-footer"><span>サポート担当に送信されます。</span><button type="button" disabled>メッセージを送信</button></div>
       </div>
+      {% endif %}
     </section>
   </div>
   <aside class="panel workspace-section article-sidebar" aria-labelledby="customer-articles-title">

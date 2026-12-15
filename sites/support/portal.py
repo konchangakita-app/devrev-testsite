@@ -122,6 +122,7 @@ class WorkspaceSessionContext:
     workspace_id: str
     account_ref: str
     workspace_ref: str
+    account_id: str = ""
 
 
 def workspace_session_context(api: httpx.Client, workspace: PortalWorkspace) -> WorkspaceSessionContext:
@@ -143,4 +144,4 @@ def workspace_session_context(api: httpx.Client, workspace: PortalWorkspace) -> 
     account_ref, workspace_ref = refs[0] if refs else None, data.get("external_ref")
     if account.get("id") != account_id or not all(isinstance(ref, str) and ref.strip() for ref in (account_ref, workspace_ref)):
         raise ValueError("Existing workspace references are required")
-    return WorkspaceSessionContext(workspace.devrev_id, account_ref, workspace_ref)
+    return WorkspaceSessionContext(workspace.devrev_id, account_ref, workspace_ref, account_id)

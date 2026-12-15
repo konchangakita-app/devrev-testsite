@@ -52,6 +52,16 @@ class SupportSettings(BaseSettings):
     page_groups: dict[Literal["customer", "operator"], list[str]] = Field(default_factory=dict)
     page_workspaces_enabled: bool = False
     customer_ticket_reads_enabled: bool = False
+    customer_creates_enabled: bool = False
+    customer_replies_enabled: bool = False
+    customer_write_workspaces: list[str] = Field(default_factory=list)
+    customer_create_token: SecretStr = SecretStr("")
+    customer_create_part: str = Field(
+        default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:(?:product|capability|feature|enhancement|runnable|linkable|part)/[A-Za-z0-9]+$",
+    )
+    customer_create_owner: str = Field(
+        default="", pattern=r"^$|^don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:devu/[A-Za-z0-9_-]+$",
+    )
     operator_ticket_reads_enabled: bool = False
     operator_replies_enabled: bool = False
     operator_reply_tickets: list[str] = Field(default_factory=list)

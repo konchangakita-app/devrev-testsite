@@ -504,6 +504,40 @@ class PreviewTickets:
                 raise HTTPException(502, "DevRevのRevセッションの有効期限を確認できませんでした。")
         return token
 
+    def save_public_reply(self, work: dict, account: PreviewAccount, rev_token: str,
+                          message: str, reference: str) -> None:
+        def existing() -> bool:
+            # Read server metadata only after current authorization. Rev projections may omit external_ref.
+            for entry in self.pages("timeline-entries.list", "timeline_entries", page_limit=None,
+                                    object=work["id"], visibility="external"):
+                if entry.get("external_ref") != reference:
+                    continue
+                if (entry.get("object") == work["id"] and entry.get("type") == "timeline_comment"
+                        and entry.get("visibility") == "external" and entry.get("body") == message
+                        and self.is_rev_author(entry, account)):
+                    return True
+                raise HTTPException(409, "同じ送信IDで別の回答が保存されています。")
+            return False
+
+        if existing():
+            return
+        try:
+            response = self.api.post("/timeline-entries.create", headers={"Authorization": f"Bearer {rev_token}"},
+                                     json={"object": work["id"], "type": "timeline_comment", "body": message,
+                                           "body_type": "text", "visibility": "external", "external_ref": reference})
+            response.raise_for_status()
+            entry = response.json().get("timeline_entry") or {}
+            if (entry.get("object") != work["id"] or entry.get("type") != "timeline_comment"
+                    or entry.get("visibility") != "external" or entry.get("body") != message
+                    or not self.is_rev_author(entry, account)):
+                raise HTTPException(502, "保存結果の公開範囲と投稿者を確認できませんでした。履歴をご確認ください。")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in {400, 409} and existing():
+                return
+            raise HTTPException(502, "回答を保存できませんでした。履歴をご確認ください。") from None
+        except (httpx.RequestError, ValueError):
+            raise HTTPException(502, "回答の保存結果を取得できませんでした。履歴をご確認ください。") from None
+
     def reply_to(
         self, display_id: str, account: PreviewAccount, writer: httpx.Client, message: str, submission: str,
         *, visibility: Literal["external", "internal"] = "external",

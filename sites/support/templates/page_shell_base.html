@@ -38,5 +38,5 @@
   {% endif %}
 </section>
 {% block workspace_content %}{% endblock %}
-<p class="workspace-footnote">{% if operator_reply_enabled %}選択したお問い合わせに公開回答を送信できます。{% else %}現在、画面を準備しています。お問い合わせや回答は送信されません。{% endif %}</p>
+<p class="workspace-footnote">{% if operator_reply_enabled %}選択したお問い合わせに公開回答を送信できます。{% elif customer_create_enabled or customer_reply_enabled %}選択した企業・ワークスペースにお問い合わせや追加メッセージを送信できます。{% else %}現在、画面を準備しています。お問い合わせや回答は送信されません。{% endif %}</p>
 {% endblock %}

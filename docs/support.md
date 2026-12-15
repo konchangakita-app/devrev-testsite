@@ -162,7 +162,7 @@ Vercel の Production に限り、`SUPPORT_MODE=conversation-production` で有�
 
 所属取得は [groups.members.list](https://developer.devrev.ai/beta/api-reference/groups/group-members-list) を使用します。ページ権限はチケットへのアクセス権を付与しません。
 
-`SUPPORT_PAGE_WORKSPACES_ENABLED=true` で、Rev本人に関連付いたWorkspaceを企業別に選択できます。選択値は毎回サーバーで本人の候補と照合し、候補外は404。1件なら自動選択します。問い合わせ側の読み取りは下記の別設定で接続できます。Rev回答側の読み取りは下記の別設定で接続できます。送信は未接続です。Dev担当者の委託・担当範囲解決と、Revオペレーターの委託範囲による追加絞り込みは次段階であり、現在の選択だけを業務データ認可に使わないでください。
+`SUPPORT_PAGE_WORKSPACES_ENABLED=true` で、Rev本人に関連付いたWorkspaceを企業別に選択できます。選択値は毎回サーバーで本人の候補と照合し、候補外は404。1件なら自動選択します。問い合わせ側の読み取りは下記の別設定で接続できます。Rev回答側の読み取りは下記の別設定で接続できます。送信は独立設定で有効化します。Revオペレーターには後述の委託範囲による追加絞り込みを適用します。Dev担当範囲は未接続で、Workspace選択だけをチケット認可には使いません。
 
 kon-jpへのグループ作成・所属変更、実設定の有効化・デプロイは未実施です。
 
@@ -172,7 +172,7 @@ kon-jpへのグループ作成・所属変更、実設定の有効化・デプ�
 
 `/support/customer/?workspace=REV-...` で本人分を表示し、一覧から `ticket=TKT-...` を選択すると詳細・公開返信を表示します。Workspace未選択ではAPIを呼びません（1件なら自動選択）。候補外Workspace・本人以外のReported by・別Workspace・内部公開・不正なチケットIDは拒否します。コメントも対象オブジェクトかつexternalのみを採用します。既存の `/support/tickets` の取得・照合処理を再利用し、管理資格情報をブラウザへ返しません。
 
-新規起票・追加返信・回答・記事はこの実装では有効化しません。新ページの本番有効化・デプロイは別作業です。
+この読み取り設定だけでは起票・追加返信・回答は有効になりません。送信は後述の独立設定が必要です。記事は未接続です。新ページの本番有効化・デプロイは別作業です。
 
 検証記録は [新ページの読み取り検証](support-two-pages-validation.md) を参照。
 
@@ -202,3 +202,18 @@ Revオペレーターの読み取りに加え、下記の公開回答送信を�
 送信IDを本人・対象オブジェクトに結び付けた `external_ref` を使い、保存済みの本文・公開範囲・投稿者を照合します。[公式API](https://developer.devrev.ai/beta/api-reference/timeline-entries/create)ではexternal_refは対象タイムライン内で一意です。同一ID・同一内容の再送は重複を作らず、本文が異なる場合は409。保存結果の通信が途切れた場合は502として履歴確認を促し、同一IDでの再試行は保存済みか確認してから実行します。並行送信による400／409も同じ照合で扱います。
 
 公開回答は、自動テスト・合成データのブラウザ送信に加え、ユーザーが許可したテスト組織kon-testtest-111の架空TKT-118で実API投稿も確認済みです。本人名義・external・本文一致・1件だけの保存・本文差し替え拒否・権限解除後の送信拒否を確認し、一時共有とグループ所属は復元しました。合成コメント1件だけを検証記録として残しています。本番設定・デプロイは変更していません。
+
+### 問い合わせ側の新規起票・追加メッセージ
+
+`SUPPORT_CUSTOMER_CREATES_ENABLED`／`SUPPORT_CUSTOMER_REPLIES_ENABLED` は独立したフラグで、既定はfalse。`SUPPORT_CUSTOMER_WRITE_WORKSPACES` に許可Workspace DONを明示します。業務グループと本人のDevRev所属も要求ごとに照合し、フォームの対象だけでは許可しません。
+
+新規起票には別のサーバー資格情報 `SUPPORT_CUSTOMER_CREATE_TOKEN`、対象の `SUPPORT_CUSTOMER_CREATE_PART`、担当Devの `SUPPORT_CUSTOMER_CREATE_OWNER` が必要です。ユーザー・Workspace・Part・Owner・書き込み資格情報の組織を照合します。ディレクトリ用の読み取り資格情報を起票用へ暗黙に流用しません。
+
+- `POST /support/customer/tickets/new`: 既存Workspaceの親Accountをサーバーで解決し、Reported byはログイン本人で固定。SIerの場合もSIer本人を保持し、対象顧客のAccount／Workspaceを指定します。PartとOwnerも設定値で固定します。ブラウザの任意のRev／Account／Workspace DONを採用しません。
+- `POST /support/customer/tickets/{id}/replies`: 本人がReported by、選択Workspace、外部公開の条件を管理側メタデータで確認し、Workspace指定の本人セッションでも取得してから、本人名義のexternalコメントを作ります。
+- 両ルートはCSRFと、本人・Workspace・用途（新規／対象チケット）を結び付けた送信IDを照合。直近5フォームを保持します。件名160字・本文4000字まで、空白のみは不可です。
+- 新規起票と追加返信はそれぞれ一意なexternal_refを使い、同一IDの再送を保存済み内容と照合します。対象・本文の不一致は409、通信結果不明は502で一覧・履歴確認を促します。
+
+問い合わせ・オペレーターの公開返信保存処理は共通化しました。フォーム送信IDの追加時はセッションのトップレベルへ再代入し、セッションの変更追跡に反映します。これにより画面再読み込みや、送信後の詳細画面からの継続返信でも新しいIDが保存されます。
+
+新規起票・追加返信は模擬APIとローカル合成画面で確認済みです。実APIの新規レコード作成は自動承認レビューで停止したため未検証。本番フラグ・資格情報・デプロイは未変更です。限定検証の対象・投稿内容は [問い合わせ側の検証記録](support-customer-writes-validation.md) を参照。

@@ -30,6 +30,7 @@ from .conversations import ConversationHistory
 from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces, load_group_pages
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
+from .customers import CustomerTickets
 from .operators import OperatorTickets
 from .tickets import PreviewTickets, token_subject
 
@@ -215,6 +216,24 @@ def operator_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[P
             if choice.devrev_id in assigned]
 
 
+def customer_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[PortalWorkspace]:
+    if (not cfg.production_read_only or not isinstance(account, PreviewAccount) or account.role != "rev"
+            or not cfg.page_groups.get("customer") or not cfg.page_workspaces_enabled
+            or not cfg.customer_ticket_reads_enabled or not cfg.portal_directory_token.get_secret_value()):
+        raise HTTPException(503, "問い合わせの設定をご確認ください。")
+    return load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
+
+
+def issue_support_form(request: Request, bucket: str, account: SupportAccount, workspace: str, target: str) -> str:
+    submission = uuid4().hex
+    forms = dict(request.session.get(bucket, {}))
+    forms[submission] = [account.devrev_user_id, workspace, target]
+    while len(forms) > 5:
+        del forms[next(iter(forms))]
+    request.session[bucket] = forms
+    return submission
+
+
 def render_page_shell(request: Request, account: SupportAccount | None, page: str, workspace: str = "", ticket: str = ""):
     cfg = settings()
     if not cfg.page_shells_enabled:
@@ -225,20 +244,20 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
     if page not in allowed_pages:
         raise HTTPException(403, "このページを開く権限がありません。")
     workspaces = []
-    if cfg.page_workspaces_enabled and account.role == "rev" and not (page == "operator" and cfg.operator_ticket_reads_enabled):
+    if cfg.page_workspaces_enabled and account.role == "rev" and not ((page == "operator" and cfg.operator_ticket_reads_enabled) or (page == "customer" and cfg.customer_ticket_reads_enabled)):
         workspaces = load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
     operator_reads = page == "operator" and cfg.operator_ticket_reads_enabled
     if operator_reads:
         workspaces = operator_workspaces(cfg, account)
+    if page == "customer" and cfg.customer_ticket_reads_enabled:
+        workspaces = customer_workspaces(cfg, account)
     selected = find_workspace(workspaces, workspace) if workspace else (workspaces[0] if len(workspaces) == 1 else None)
     items, selected_ticket, replies = [], None, []
     operator_reply_enabled, submission = False, ""
+    customer_create_enabled, customer_reply_enabled = False, False
+    customer_create_submission, customer_reply_submission = "", ""
     reads_enabled = page == "customer" and cfg.customer_ticket_reads_enabled
     if reads_enabled:
-        if not cfg.production_read_only or not isinstance(account, PreviewAccount) or account.role != "rev":
-            raise HTTPException(503, "問い合わせの読み取り設定をご確認ください。")
-        if not cfg.page_groups or not cfg.page_workspaces_enabled or not cfg.portal_directory_token.get_secret_value():
-            raise HTTPException(503, "ワークスペースの設定をご確認ください。")
         if ticket and selected is None:
             raise HTTPException(404, "ワークスペースを選択してください。")
         if selected:
@@ -247,6 +266,14 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                 items = reader.list_for(account, workspace_id=selected.devrev_id)
                 if ticket:
                     selected_ticket, replies = reader.detail_for(ticket, account, workspace_id=selected.devrev_id)
+                if selected.devrev_id in cfg.customer_write_workspaces and (cfg.customer_creates_enabled or cfg.customer_replies_enabled):
+                    writer = CustomerTickets(cfg, api, account, selected)
+                    customer_create_enabled = writer.can_create()
+                    customer_reply_enabled = bool(cfg.customer_replies_enabled and selected_ticket)
+                    if customer_create_enabled:
+                        customer_create_submission = issue_support_form(request, "customer_forms", account, selected.id, "new")
+                    if customer_reply_enabled:
+                        customer_reply_submission = issue_support_form(request, "customer_forms", account, selected.id, ticket)
     elif operator_reads:
         if ticket and selected is None:
             raise HTTPException(404, "ワークスペースを選択してください。")
@@ -258,18 +285,16 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                     selected_ticket, replies = reader.detail(ticket)
                     operator_reply_enabled = selected_ticket.reply_allowed
                     if operator_reply_enabled:
-                        submission = uuid4().hex
-                        forms = request.session.setdefault("operator_forms", {})
-                        forms[submission] = [account.devrev_user_id, selected.id, ticket]
-                        while len(forms) > 5:
-                            del forms[next(iter(forms))]
+                        submission = issue_support_form(request, "operator_forms", account, selected.id, ticket)
     elif ticket:
         raise HTTPException(404, "チケットが見つかりません。")
     return render(request, f"{page}_shell.html", account=account, shell_page=page,
                   page_shells=allowed_pages, shell_workspaces=workspaces, selected_workspace=selected,
                   shell_tickets=items, shell_ticket=selected_ticket, shell_replies=replies,
                   shell_reads_enabled=reads_enabled or operator_reads,
-                  operator_reply_enabled=operator_reply_enabled, operator_submission=submission)
+                  operator_reply_enabled=operator_reply_enabled, operator_submission=submission,
+                  customer_create_enabled=customer_create_enabled, customer_reply_enabled=customer_reply_enabled,
+                  customer_create_submission=customer_create_submission, customer_reply_submission=customer_reply_submission)
 
 
 @app.get("/customer/", response_class=HTMLResponse)
@@ -300,6 +325,50 @@ def operator_reply(
     with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
         OperatorTickets(cfg, api, account, selected).reply_to_shared(ticket_id, message, submission)
     return RedirectResponse("/support/operator/?" + urlencode({"workspace": workspace, "ticket": ticket_id}), status_code=303)
+
+
+def customer_write_context(request: Request, cfg: SupportSettings, account: SupportAccount,
+                           workspace: str, target: str, submission: str) -> PortalWorkspace:
+    if "customer" not in page_shells_for(cfg, account):
+        raise HTTPException(403, "問い合わせページを開く権限がありません。")
+    if request.session.get("customer_forms", {}).get(submission) != [account.devrev_user_id, workspace, target]:
+        raise HTTPException(403, "問い合わせフォームを開き直してください。")
+    return find_workspace(customer_workspaces(cfg, account), workspace)
+
+
+@app.post("/customer/tickets/new", dependencies=[Depends(csrf_guard)])
+def customer_create(
+    request: Request, account: SignedIn, workspace: Annotated[str, Form(max_length=80)],
+    title: Annotated[str, Form(max_length=160)], body: Annotated[str, Form(max_length=4000)],
+    submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+):
+    cfg = settings()
+    if not cfg.page_shells_enabled or not cfg.customer_creates_enabled:
+        raise HTTPException(404)
+    selected = customer_write_context(request, cfg, account, workspace, "new", submission)
+    title, body = clean_message(title), clean_message(body)
+    with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+        service = CustomerTickets(cfg, api, account, selected)
+        if not service.can_create():
+            raise HTTPException(403, "問い合わせの作成は有効になっていません。")
+        with ticket_client(cfg.customer_create_token.get_secret_value()) as writer:
+            ticket_id = service.create(writer, title, body, submission)
+    return RedirectResponse("/support/customer/?" + urlencode({"workspace": workspace, "ticket": ticket_id}), status_code=303)
+
+
+@app.post("/customer/tickets/{ticket_id}/replies", dependencies=[Depends(csrf_guard)])
+def customer_reply(
+    request: Request, account: SignedIn, ticket_id: str, workspace: Annotated[str, Form(max_length=80)],
+    message: Annotated[str, Form(max_length=4000)], submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+):
+    cfg = settings()
+    if not cfg.page_shells_enabled or not cfg.customer_replies_enabled:
+        raise HTTPException(404)
+    selected = customer_write_context(request, cfg, account, workspace, ticket_id, submission)
+    message = clean_message(message)
+    with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+        CustomerTickets(cfg, api, account, selected).reply(ticket_id, message, submission)
+    return RedirectResponse("/support/customer/?" + urlencode({"workspace": workspace, "ticket": ticket_id}), status_code=303)
 
 
 @app.get("/conversations", response_class=HTMLResponse)

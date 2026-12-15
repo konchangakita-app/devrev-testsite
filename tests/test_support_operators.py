@@ -409,3 +409,16 @@ class OperatorTicketTest(unittest.TestCase):
             self.cfg.operator_ticket_reads_enabled = False
             self.assertEqual(client.post(url, data={**data, 'message': 'Body'}).status_code, 503)
             self.assertEqual(self.stored, [])
+
+    def test_reloaded_operator_form_persists_new_submission(self):
+        self.enable_replies()
+        with self.route_client() as (client, _):
+            url = '/support/operator/tickets/TKT-1/replies'
+            for index in range(2):
+                page = client.get('/support/operator/?workspace=REV-One&ticket=TKT-1')
+                page = client.get('/support/operator/?workspace=REV-One&ticket=TKT-1')
+                data = {name: re.search(r'name="'+name+r'" value="([^"]+)"', page.text)[1]
+                        for name in ('csrf', 'workspace', 'submission')}
+                data['message'] = f'After reload {index}'
+                self.assertEqual(client.post(url, data=data, follow_redirects=False).status_code, 303)
+            self.assertEqual(len(self.stored), 2)
