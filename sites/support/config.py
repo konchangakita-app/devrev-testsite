@@ -55,6 +55,7 @@ class SupportSettings(BaseSettings):
     article_catalog: dict[str, Literal["A", "B", "internal"]] = Field(default_factory=dict, max_length=50)
     article_groups: dict[Literal["A", "B", "internal"], list[str]] = Field(default_factory=dict)
     article_resource_hosts: list[str] = Field(default_factory=list)
+    article_body_download_hosts: list[str] = Field(default_factory=list)
     customer_ticket_reads_enabled: bool = False
     customer_creates_enabled: bool = False
     customer_replies_enabled: bool = False

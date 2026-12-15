@@ -230,6 +230,6 @@ Revオペレーターの読み取りに加え、下記の公開回答送信を�
 
 `/support/customer/articles`／`/support/operator/articles` の一覧・検索、各 `/articles/view?id=記事DON&workspace=REV-...` の詳細を追加した。本文・タイトル・検索は本人向け応答だけを使い、管理側はpublishedと区分の照合に限定する。401／403／404、グループ解除、Draft、区分不一致では権限外記事を表示しない。
 
-本文は文字列のextracted_contentをエスケープ表示する。添付や元URLを自動取得しない。元URLへのリンクは `SUPPORT_ARTICLE_RESOURCE_HOSTS` のHTTPSホストだけ。カタログは最大50件、検索語120字まで。記事障害で業務ページ全体を止めず、記事欄に失敗を表示する。
+本文は文字列のextracted_contentをエスケープ表示する。resource.artifactsのdevrev/rt・text/plain・text/markdownにも対応し、本人のartifact取得許可とresource.published_versionを照合して本文を取得する。`SUPPORT_ARTICLE_BODY_DOWNLOAD_HOSTS` は既定空で、確認したDevRevストレージホストのJSON配列を明示する。リッチテキストは既知のタグだけで生成し、画像・埋め込み・危険な属性は表示しない。本文取得は最大256 KiB、通常の一覧では省略し、詳細と検索時に実行する。元URLへのリンクは従来の `SUPPORT_ARTICLE_RESOURCE_HOSTS` のHTTPSホストだけ。カタログは最大50件、検索語120字まで。記事障害で業務ページ全体を止めず、記事欄に失敗を表示する。[本文の設定・検証記録](support-article-bodies-validation.md)を参照。
 
-模擬API・合成画面ではA/B/内部の境界を確認済み。実APIは既存内部記事のRev拒否を確認したが、対象テストRevは外部記事でも403となり、A/Bの閲覧正例は未確認。DevRev側の公開先・グループ・正式API経路の確認が残る。本番では無効を維持する。[記事検証記録](support-articles-validation.md)を参照。
+実APIでも専用A/B記事の閲覧と非対象者のB拒否、所属解除後の拒否を確認した。直接APIの所属解除反映には今回約62秒かかり、即時失効を保証する結果ではない。既存公開記事の本人による本文取得・表示・検索と内部記事・本文のRev拒否も確認済み。正式API契約・反映時間・Dev認証の確認が残る。本番では無効を維持する。[記事検証記録](support-articles-validation.md)を参照。

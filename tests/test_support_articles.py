@@ -212,3 +212,42 @@ class ArticleAccessTest(unittest.TestCase):
             self.assertEqual(client.get('/support/customer/articles').status_code, 401)
             self.assertEqual(client.get('/support/admin/articles').status_code, 404)
             self.assertEqual(self.calls, [])
+
+    def test_downloaded_body_is_rendered_and_searchable_only_after_article_permission(self):
+        from sites.support.article_bodies import render_rich_text
+        from test_support_article_bodies import document
+        self.articles[IDS['A']]['extracted_content'] = []
+        body = render_rich_text(document('<script>alert(1)</script> BODY_ONLY_NEEDLE'))
+        with patch('sites.support.articles.ArticleBodyReader') as body_reader:
+            body_reader.return_value.read.return_value = body
+            self.reader().listing()
+            body_reader.assert_not_called()
+            with self.fixture.route_client() as (client, _, _):
+                detail = client.get('/support/customer/articles/view', params={'id': IDS['A'], 'workspace': 'REV-One'})
+                self.assertEqual(detail.status_code, 200)
+                self.assertIn('<h2>接続の手順</h2>', detail.text)
+                self.assertIn('<ul><li>', detail.text)
+                self.assertIn('&lt;script&gt;', detail.text)
+                self.assertNotIn('<script>', detail.text)
+                self.assertIn('no-store', detail.headers['cache-control'])
+                search = client.get('/support/customer/articles', params={'q': 'BODY_ONLY_NEEDLE', 'workspace': 'REV-One'})
+                self.assertEqual(search.status_code, 200)
+                self.assertIn('>Visible A</a>', search.text)
+                body_reader.reset_mock()
+                denied = client.get('/support/customer/articles/view', params={'id': IDS['B'], 'workspace': 'REV-One'})
+                self.assertEqual(denied.status_code, 404)
+                body_reader.assert_not_called()
+                self.denied.add(IDS['A'])
+                denied = client.get('/support/customer/articles/view', params={'id': IDS['A'], 'workspace': 'REV-One'})
+                self.assertEqual(denied.status_code, 404)
+                body_reader.assert_not_called()
+
+    def test_body_denial_does_not_show_title_or_return_search_match(self):
+        self.articles[IDS['A']]['extracted_content'] = []
+        with patch('sites.support.articles.ArticleBodyReader') as body_reader:
+            body_reader.return_value.read.side_effect = HTTPException(404, '記事が見つかりません。')
+            with self.fixture.route_client() as (client, _, _):
+                detail = client.get('/support/customer/articles/view', params={'id': IDS['A'], 'workspace': 'REV-One'})
+                self.assertEqual(detail.status_code, 404)
+                self.assertNotIn('Visible A', detail.text)
+                self.assertEqual(self.reader().listing('Body'), [])

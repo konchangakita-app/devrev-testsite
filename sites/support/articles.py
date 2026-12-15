@@ -6,7 +6,9 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
+from markupsafe import Markup
 
+from .article_bodies import ArticleBodyReader
 from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace, group_scopes, workspace_session_context
 from .staff import create_staff_session
@@ -22,6 +24,8 @@ class SupportArticle:
     body: str
     category: str
     resource_url: str = ""
+    body_html: Markup = Markup('')
+    body_notice: str = ''
 
 
 def label(value) -> str:
@@ -59,7 +63,7 @@ class ArticleReader:
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             raise HTTPException(502, '記事の閲覧権限を確認できませんでした。') from None
 
-    def read(self, article_id: str) -> SupportArticle:
+    def read(self, article_id: str, *, include_body: bool = True) -> SupportArticle:
         category = self.cfg.article_catalog.get(article_id)
         tenant = ':'.join(self.account.devrev_user_id.split(':')[2:4])
         if (category not in self.categories
@@ -86,9 +90,14 @@ class ArticleReader:
             # Only fields from the user's response may leave the server, including title/search text.
             summary = article.get('description') if isinstance(article.get('description'), str) else ''
             body = article.get('extracted_content') if isinstance(article.get('extracted_content'), str) else ''
+            body_html, body_notice = Markup(''), ''
+            if include_body and not body:
+                content = ArticleBodyReader(self.api, self.token, self.account.role, tenant,
+                                            self.cfg.article_body_download_hosts).read(article)
+                body, body_html, body_notice = content.text, content.html, content.notice
             resource = article.get('resource') if isinstance(article.get('resource'), dict) else {}
             return SupportArticle(article_id, article['display_id'], article['title'], summary, body, category,
-                                  resource_link(resource.get('url'), self.cfg.article_resource_hosts))
+                                  resource_link(resource.get('url'), self.cfg.article_resource_hosts), body_html, body_notice)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code in {403, 404}:
                 raise HTTPException(404, '記事が見つかりません。') from None
@@ -103,7 +112,7 @@ class ArticleReader:
             if category not in self.categories:
                 continue
             try:
-                article = self.read(article_id)
+                article = self.read(article_id, include_body=bool(needle))
             except HTTPException as exc:
                 if exc.status_code == 404:
                     continue

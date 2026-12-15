@@ -6,8 +6,11 @@
 <article class="panel workspace-section">
   <p><a href="/support/{{ shell_page }}/articles?{{ {'workspace': selected_workspace.id}|urlencode }}">← 記事一覧</a></p>
   {% if article.summary %}<p class="message-body">{{ article.summary }}</p>{% endif %}
-  {% if article.body %}<div class="message-body article-body">{{ article.body }}</div>
+  {% if article.body_html %}<div class="rich-article-body article-body">{{ article.body_html }}</div>
+  {% elif article.body %}<div class="message-body article-body">{{ article.body }}</div>
+  {% elif article.body_notice %}<p>{{ article.body_notice }}</p>
   {% elif not article.resource_url %}<p>この記事の本文表示は準備中です。</p>{% endif %}
+  {% if article.body and article.body_notice %}<p class="muted">{{ article.body_notice }}</p>{% endif %}
   {% if article.resource_url %}<p><a href="{{ article.resource_url }}" target="_blank" rel="noopener noreferrer">元の記事を開く</a></p>{% endif %}
 </article>
 {% endblock %}

@@ -83,3 +83,7 @@
 .article-cards a { font-weight: 650; overflow-wrap: anywhere; }
 .article-cards p { margin-top: .4rem; color: var(--muted); }
 .article-body { margin-block: 1.5rem; overflow-wrap: anywhere; }
+.rich-article-body { line-height: 1.8; }
+.rich-article-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-article-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.rich-article-body td, .rich-article-body th { border: 1px solid #dbe2ea; padding: .5rem; }
