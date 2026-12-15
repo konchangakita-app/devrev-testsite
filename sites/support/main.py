@@ -27,9 +27,10 @@ from shared.database import get_db
 from .agent import FAILURE, execute, matches, router as agent_router
 from .config import PreviewAccount, SupportSettings, settings
 from .conversations import ConversationHistory
-from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces
+from .portal import CUSTOMER_PORTAL, PortalWorkspace, load_portal_workspaces, load_group_pages
 from .store import Account, Reply, Ticket, Turn, allowed_tickets, complete_turn, now_ms, refresh_pending, visible_replies
 
+from .operators import OperatorTickets
 from .tickets import PreviewTickets, token_subject
 
 ROOT = Path(__file__).resolve().parent
@@ -142,6 +143,18 @@ def require_account(account: OptionalAccount) -> SupportAccount:
 SignedIn = Annotated[SupportAccount, Depends(require_account)]
 
 
+def page_shells_for(cfg: SupportSettings, account: SupportAccount | None) -> tuple[str, ...]:
+    if not cfg.page_shells_enabled or account is None:
+        return ()
+    if cfg.page_groups:
+        return load_group_pages(account.devrev_user_id, cfg.page_groups, cfg.portal_directory_token.get_secret_value())
+    if account.devrev_user_id in cfg.page_shell_access:
+        return tuple(cfg.page_shell_access[account.devrev_user_id])
+    if cfg.mode == "demo":
+        return ("customer",) if account.role == "rev" else ("operator",)
+    return ()
+
+
 def render(request: Request, template: str, *, status_code: int = 200, **context):
     if "csrf" not in request.session:
         request.session["csrf"] = secrets.token_urlsafe(32)
@@ -153,6 +166,7 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
          "portal_url": f"{CUSTOMER_PORTAL}/directories" if cfg.production_read_only else None,
          "chat_read_only": cfg.production_read_only and not cfg.production_chat_enabled,
          "conversation_creation_enabled": cfg.mode == "conversation-preview" or cfg.production_chat_enabled,
+         "page_shells": context["page_shells"] if "page_shells" in context else page_shells_for(cfg, context.get("account")),
          "tickets_enabled": cfg.tickets_enabled, "ticket_local": cfg.mode == "ticket-local", **context},
         status_code=status_code,
     )
@@ -189,6 +203,103 @@ def home(
     if account and conversation is not None:
         return RedirectResponse("/support/conversations?" + urlencode({"conversation": conversation}), status_code=303)
     return render(request, "home.html" if account else "login.html", account=account)
+
+
+def operator_workspaces(cfg: SupportSettings, account: SupportAccount) -> list[PortalWorkspace]:
+    if (not cfg.production_read_only or not isinstance(account, PreviewAccount) or account.role != "rev"
+            or not cfg.page_groups.get("operator") or not cfg.page_workspaces_enabled
+            or not cfg.operator_ticket_reads_enabled or not cfg.portal_directory_token.get_secret_value()):
+        raise HTTPException(503, "オペレーターの設定をご確認ください。")
+    assigned = cfg.operator_workspace_access.get(account.devrev_user_id, [])
+    return [choice for choice in load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
+            if choice.devrev_id in assigned]
+
+
+def render_page_shell(request: Request, account: SupportAccount | None, page: str, workspace: str = "", ticket: str = ""):
+    cfg = settings()
+    if not cfg.page_shells_enabled:
+        raise HTTPException(404)
+    if account is None:
+        return RedirectResponse("/support/", status_code=303)
+    allowed_pages = page_shells_for(cfg, account)
+    if page not in allowed_pages:
+        raise HTTPException(403, "このページを開く権限がありません。")
+    workspaces = []
+    if cfg.page_workspaces_enabled and account.role == "rev" and not (page == "operator" and cfg.operator_ticket_reads_enabled):
+        workspaces = load_portal_workspaces(account.devrev_user_id, cfg.portal_directory_token.get_secret_value())
+    operator_reads = page == "operator" and cfg.operator_ticket_reads_enabled
+    if operator_reads:
+        workspaces = operator_workspaces(cfg, account)
+    selected = find_workspace(workspaces, workspace) if workspace else (workspaces[0] if len(workspaces) == 1 else None)
+    items, selected_ticket, replies = [], None, []
+    operator_reply_enabled, submission = False, ""
+    reads_enabled = page == "customer" and cfg.customer_ticket_reads_enabled
+    if reads_enabled:
+        if not cfg.production_read_only or not isinstance(account, PreviewAccount) or account.role != "rev":
+            raise HTTPException(503, "問い合わせの読み取り設定をご確認ください。")
+        if not cfg.page_groups or not cfg.page_workspaces_enabled or not cfg.portal_directory_token.get_secret_value():
+            raise HTTPException(503, "ワークスペースの設定をご確認ください。")
+        if ticket and selected is None:
+            raise HTTPException(404, "ワークスペースを選択してください。")
+        if selected:
+            with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+                reader = PreviewTickets(cfg, api)
+                items = reader.list_for(account, workspace_id=selected.devrev_id)
+                if ticket:
+                    selected_ticket, replies = reader.detail_for(ticket, account, workspace_id=selected.devrev_id)
+    elif operator_reads:
+        if ticket and selected is None:
+            raise HTTPException(404, "ワークスペースを選択してください。")
+        if selected:
+            with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+                reader = OperatorTickets(cfg, api, account, selected)
+                items = reader.listing()
+                if ticket:
+                    selected_ticket, replies = reader.detail(ticket)
+                    operator_reply_enabled = selected_ticket.reply_allowed
+                    if operator_reply_enabled:
+                        submission = uuid4().hex
+                        forms = request.session.setdefault("operator_forms", {})
+                        forms[submission] = [account.devrev_user_id, selected.id, ticket]
+                        while len(forms) > 5:
+                            del forms[next(iter(forms))]
+    elif ticket:
+        raise HTTPException(404, "チケットが見つかりません。")
+    return render(request, f"{page}_shell.html", account=account, shell_page=page,
+                  page_shells=allowed_pages, shell_workspaces=workspaces, selected_workspace=selected,
+                  shell_tickets=items, shell_ticket=selected_ticket, shell_replies=replies,
+                  shell_reads_enabled=reads_enabled or operator_reads,
+                  operator_reply_enabled=operator_reply_enabled, operator_submission=submission)
+
+
+@app.get("/customer/", response_class=HTMLResponse)
+def customer_page_shell(request: Request, account: OptionalAccount, workspace: str = "", ticket: str = ""):
+    return render_page_shell(request, account, "customer", workspace, ticket)
+
+
+@app.get("/operator/", response_class=HTMLResponse)
+def operator_page_shell(request: Request, account: OptionalAccount, workspace: str = "", ticket: str = ""):
+    return render_page_shell(request, account, "operator", workspace, ticket)
+
+
+@app.post("/operator/tickets/{ticket_id}/replies", dependencies=[Depends(csrf_guard)])
+def operator_reply(
+    request: Request, account: SignedIn, ticket_id: str,
+    workspace: Annotated[str, Form(max_length=80)], message: Annotated[str, Form(max_length=4000)],
+    submission: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+):
+    cfg = settings()
+    if not cfg.page_shells_enabled or not cfg.operator_replies_enabled:
+        raise HTTPException(404)
+    if "operator" not in page_shells_for(cfg, account):
+        raise HTTPException(403, "回答ページを開く権限がありません。")
+    if request.session.get("operator_forms", {}).get(submission) != [account.devrev_user_id, workspace, ticket_id]:
+        raise HTTPException(403, "回答フォームを開き直してください。")
+    selected = find_workspace(operator_workspaces(cfg, account), workspace)
+    message = clean_message(message)
+    with ticket_client(cfg.portal_directory_token.get_secret_value()) as api:
+        OperatorTickets(cfg, api, account, selected).reply_to_shared(ticket_id, message, submission)
+    return RedirectResponse("/support/operator/?" + urlencode({"workspace": workspace, "ticket": ticket_id}), status_code=303)
 
 
 @app.get("/conversations", response_class=HTMLResponse)

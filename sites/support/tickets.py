@@ -15,7 +15,7 @@ import httpx
 from fastapi import HTTPException
 
 from .config import PreviewAccount, SupportSettings
-from .portal import PortalWorkspace
+from .portal import PortalWorkspace, WorkspaceSessionContext
 from .store import Account
 
 TicketAccount = Account | PreviewAccount
@@ -463,7 +463,7 @@ class PreviewTickets:
             *fields.items(),
         ))
 
-    def rev_session(self, account: TicketAccount) -> str:
+    def rev_session(self, account: TicketAccount, *, workspace: WorkspaceSessionContext | None = None) -> str:
         if not isinstance(account, PreviewAccount) or account.role != "rev":
             raise HTTPException(403, "Revユーザーとしてログインしてください。")
         expected = account.devrev_user_id.split(":")
@@ -475,6 +475,10 @@ class PreviewTickets:
             raise HTTPException(503, "Rev認証の設定をご確認ください。")
 
         request = {"rev_info": {"user_ref": account.rev_user_ref}}
+        if workspace:
+            if workspace.workspace_id.split(":")[:4] != expected[:4]:
+                raise HTTPException(503, "ワークスペースの組織が一致しません。")
+            request["rev_info"].update(account_ref=workspace.account_ref, workspace_ref=workspace.workspace_ref)
         if self.production_read_only:
             request["expires_in_mins"] = REV_READ_SESSION_MINUTES
             request["requested_token_type"] = "urn:devrev:params:oauth:token-type:session"
@@ -492,6 +496,8 @@ class PreviewTickets:
             raise HTTPException(502, "DevRevのRev認証に失敗しました。") from None
         if not isinstance(token, str) or not matches_rev_subject(token_subject(token), account.devrev_user_id):
             raise HTTPException(502, "DevRevでRevユーザー本人を確認できませんでした。")
+        if workspace and token_subject(token) not in {account.devrev_user_id, f"{workspace.workspace_id}:{expected[-1]}"}:
+            raise HTTPException(502, "Revセッションのワークスペースを確認できませんでした。")
         if self.production_read_only:
             expiration = token_claims(token).get("exp")
             if type(expiration) is not int or not 0 < expiration - time() <= REV_READ_SESSION_MINUTES * 60 + 30:

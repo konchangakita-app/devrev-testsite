@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block extra_head %}<link rel="stylesheet" href="/support/static/page-shells.css">{% endblock %}
+{% block layout %}support-workspace{% endblock %}
+{% block account_role %}{{ 'お問い合わせ窓口' if shell_page == 'customer' else 'サポート担当' }}{% endblock %}
+{% block content %}
+<div class="workspace-heading">
+  <div>
+    <p class="workspace-eyebrow">KON GROUP SUPPORT</p>
+    <h1>{% block page_heading %}{% endblock %}</h1>
+    <p class="workspace-description">{% block page_description %}{% endblock %}</p>
+  </div>
+  <span class="workspace-status"><span aria-hidden="true"></span>準備中</span>
+</div>
+<section class="workspace-context" aria-labelledby="workspace-context-title">
+  <div>
+    <h2 id="workspace-context-title">{{ 'お問い合わせ先' if shell_page == 'customer' else '対応先' }}</h2>
+    <p>{{ 'ご自身、または代理でお問い合わせする企業を確認します。' if shell_page == 'customer' else '対応する企業とワークスペースを確認します。' }}</p>
+  </div>
+  {% if shell_workspaces %}
+  <form class="workspace-context-fields" method="get">
+    <label for="shell-workspace">企業・ワークスペース
+      <select id="shell-workspace" name="workspace" required>
+        <option value="">選択してください</option>
+        {% for company, choices in shell_workspaces|groupby('account_name') %}
+        <optgroup label="{{ company or '企業名未登録' }}">
+          {% for choice in choices %}<option value="{{ choice.id }}"{% if selected_workspace and choice.id == selected_workspace.id %} selected{% endif %}>{{ choice.name }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">切り替える</button>
+    {% if selected_workspace %}<p>選択中：{{ selected_workspace.account_name }} ／ {{ selected_workspace.name }}</p>{% endif %}
+  </form>
+  {% else %}
+  <div class="workspace-context-fields">
+    <p>選択できる企業・ワークスペースはありません。</p>
+  </div>
+  {% endif %}
+</section>
+{% block workspace_content %}{% endblock %}
+<p class="workspace-footnote">{% if operator_reply_enabled %}選択したお問い合わせに公開回答を送信できます。{% else %}現在、画面を準備しています。お問い合わせや回答は送信されません。{% endif %}</p>
+{% endblock %}

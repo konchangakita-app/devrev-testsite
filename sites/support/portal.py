@@ -90,3 +90,57 @@ def load_portal_workspaces(rev_user_id: str, token: str) -> list[PortalWorkspace
             return portal_workspaces(api, rev_user_id)
         except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
             return []
+
+
+def load_group_pages(user_id: str, groups: dict[str, list[str]], token: str) -> tuple[str, ...]:
+    """Resolve direct membership on each request; never retain a partial grant on errors."""
+    if not token:
+        return ()
+    allowed = []
+    try:
+        with httpx.Client(
+            base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"}, timeout=3,
+        ) as api:
+            for page, ids in groups.items():
+                for group_id in ids:
+                    if (group_id.split(":")[2:4] != user_id.split(":")[2:4]
+                            or not re.fullmatch(r"don:(?:identity|core):dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:group/[A-Za-z0-9_-]+", group_id)):
+                        continue
+                    if any(
+                        (item.get("member") or {}).get("id") == user_id
+                        for item in entries(api, "/groups.members.list", "members", group=group_id)
+                    ):
+                        allowed.append(page)
+                        break
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
+        return ()
+    return tuple(allowed)
+
+
+@dataclass(frozen=True)
+class WorkspaceSessionContext:
+    workspace_id: str
+    account_ref: str
+    workspace_ref: str
+
+
+def workspace_session_context(api: httpx.Client, workspace: PortalWorkspace) -> WorkspaceSessionContext:
+    """Resolve existing references only, after membership and assignment checks."""
+    response = api.get("/rev-orgs.get", params={"id": workspace.devrev_id})
+    response.raise_for_status()
+    data = response.json()["rev_org"]
+    account_id = (data.get("account") or {}).get("id", "")
+    tenant = ":".join(workspace.devrev_id.split(":")[:4])
+    if data.get("id") != workspace.devrev_id or not account_id.startswith(f"{tenant}:account/"):
+        raise ValueError("Workspace account mismatch")
+    response = api.get("/accounts.get", params={"id": account_id})
+    response.raise_for_status()
+    account = response.json()["account"]
+    account_refs = account.get("external_refs")
+    if not isinstance(account_refs, list):
+        raise ValueError("Existing account references are required")
+    refs = sorted(ref for ref in account_refs if isinstance(ref, str) and ref.strip())
+    account_ref, workspace_ref = refs[0] if refs else None, data.get("external_ref")
+    if account.get("id") != account_id or not all(isinstance(ref, str) and ref.strip() for ref in (account_ref, workspace_ref)):
+        raise ValueError("Existing workspace references are required")
+    return WorkspaceSessionContext(workspace.devrev_id, account_ref, workspace_ref)

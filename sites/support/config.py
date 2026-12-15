@@ -47,6 +47,15 @@ class SupportSettings(BaseSettings):
     mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "conversation-production", "ticket-local"] = "disabled"
     preview_accounts: list[PreviewAccount] = Field(default_factory=list)
     production_accounts: list[PreviewAccount] = Field(default_factory=list)
+    page_shells_enabled: bool = False
+    page_shell_access: dict[str, list[Literal["customer", "operator"]]] = Field(default_factory=dict)
+    page_groups: dict[Literal["customer", "operator"], list[str]] = Field(default_factory=dict)
+    page_workspaces_enabled: bool = False
+    customer_ticket_reads_enabled: bool = False
+    operator_ticket_reads_enabled: bool = False
+    operator_replies_enabled: bool = False
+    operator_reply_tickets: list[str] = Field(default_factory=list)
+    operator_workspace_access: dict[str, list[str]] = Field(default_factory=dict)
     preview_session_key: str = ""
     conversation_token: str = ""
     portal_directory_token: SecretStr = SecretStr("")

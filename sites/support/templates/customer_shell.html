@@ -1,0 +1,67 @@
+{% extends "page_shell_base.html" %}
+{% block title %}お問い合わせ{% endblock %}
+{% block page_heading %}お問い合わせ{% endblock %}
+{% block page_description %}お困りごとの確認から、お問い合わせとその後のやり取りまで。{% endblock %}
+{% block workspace_content %}
+<div class="customer-workspace">
+  <div class="workspace-primary">
+    <details class="panel new-inquiry">
+      <summary><span><strong>新しいお問い合わせ</strong><small>件名と内容を入力して相談する</small></span><span class="summary-plus" aria-hidden="true">＋</span></summary>
+      <div class="inquiry-form">
+        <label for="inquiry-subject">件名</label>
+        <input id="inquiry-subject" placeholder="お問い合わせの件名" disabled>
+        <label for="inquiry-body">お問い合わせ内容</label>
+        <textarea id="inquiry-body" rows="5" placeholder="お困りの状況や確認したいことを入力してください。" disabled></textarea>
+        <div class="shell-composer-footer"><span>受付開始までお待ちください。</span><button type="button" disabled>お問い合わせを送信</button></div>
+      </div>
+    </details>
+    <section class="panel workspace-section" aria-labelledby="inquiries-title">
+      <div class="section-heading"><div><h2 id="inquiries-title">お問い合わせ一覧</h2><p>ご自身が送信したお問い合わせを確認できます。</p></div><span class="item-count">{{ shell_tickets|length }}件</span></div>
+      {% if shell_tickets %}
+      <ul class="ticket-list">
+        {% for item in shell_tickets %}
+        <li><a href="?{{ {'workspace': selected_workspace.id, 'ticket': item.id}|urlencode }}"{% if shell_ticket and shell_ticket.id == item.id %} aria-current="true"{% endif %}>
+          <span><small>{{ item.id }}</small><strong>{{ item.title }}</strong></span><span class="ticket-state">{{ item.status }}</span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% elif shell_reads_enabled and not selected_workspace %}
+      <p>企業・ワークスペースを選択してください。</p>
+      {% else %}
+      <div class="empty-state">
+        <span class="empty-state-icon" aria-hidden="true">?</span>
+        <h3>お問い合わせはまだありません</h3>
+        <p>送信したお問い合わせと対応状況が、ここに表示されます。</p>
+      </div>
+      {% endif %}
+    </section>
+    <section class="panel workspace-section" aria-labelledby="inquiry-detail-title">
+      <div class="section-heading"><div><h2 id="inquiry-detail-title">お問い合わせの詳細</h2><p>お問い合わせ内容と返信をまとめて確認できます。</p></div></div>
+      {% if shell_ticket %}
+      <p class="ticket-id">{{ shell_ticket.id }} · {{ shell_ticket.status }}</p>
+      <h3>{{ shell_ticket.title }}</h3>
+      <p class="message-body">{{ shell_ticket.description }}</p>
+      <h3>公開返信</h3>
+      <ol class="history">
+        {% for reply in shell_replies %}
+        <li><strong>{{ reply.author }}</strong>{% if reply.posted_at %}<span> · {{ reply.posted_at }}</span>{% endif %}<p class="message-body">{{ reply.body }}</p></li>
+        {% else %}<li>返信はまだありません。</li>{% endfor %}
+      </ol>
+      {% else %}
+      <div class="selection-placeholder"><span aria-hidden="true">↗</span><p>一覧からお問い合わせを選択してください。</p></div>
+      {% endif %}
+      <div class="shell-composer">
+        <label for="customer-reply">追加メッセージ</label>
+        <textarea id="customer-reply" rows="3" placeholder="追加メッセージ機能を準備しています。" disabled></textarea>
+        <div class="shell-composer-footer"><span>サポート担当に送信されます。</span><button type="button" disabled>メッセージを送信</button></div>
+      </div>
+    </section>
+  </div>
+  <aside class="panel workspace-section article-sidebar" aria-labelledby="customer-articles-title">
+    <div class="section-heading"><div><p class="section-kicker">HELP CENTER</p><h2 id="customer-articles-title">お問い合わせの前に</h2><p>よくあるご質問や使い方をご案内します。</p></div></div>
+    <label class="visually-hidden" for="customer-article-search">ヘルプ記事を検索</label>
+    <input id="customer-article-search" type="search" placeholder="ヘルプ記事を検索" disabled>
+    <div class="article-empty"><span class="article-scope">お客様向け</span><h3>ヘルプ記事を準備しています</h3><p>ご利用いただける記事がここに表示されます。</p></div>
+  </aside>
+</div>
+{% endblock %}

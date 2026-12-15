@@ -2,6 +2,15 @@
 {% block title %}サポートトップ{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>サポートトップ</h1></div>
+{% if page_shells %}
+<section class="panel">
+  <h2>サポートメニュー</h2>
+  <ul>
+    {% if 'customer' in page_shells %}<li><a href="/support/customer/">お問い合わせ</a></li>{% endif %}
+    {% if 'operator' in page_shells %}<li><a href="/support/operator/">サポート対応</a></li>{% endif %}
+  </ul>
+</section>
+{% endif %}
 {% if portal_url %}
 <section class="panel">
   <a href="{{ portal_url }}" target="_blank" rel="noopener">DevRev顧客ポータルを開く</a>

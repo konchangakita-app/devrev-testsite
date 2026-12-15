@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}サポート{% endblock %} | KON GROUP</title>
   <link rel="stylesheet" href="/support/static/support.css">
+  {% block extra_head %}{% endblock %}
 </head>
 <body>
 <header class="site-header">
@@ -15,11 +16,13 @@
       {% if account %}
       {% if not ticket_local %}<a href="/support/conversations" {% if request.url.path == '/support/conversations' %}aria-current="page"{% endif %}>チャット</a>{% endif %}
       {% if tickets_enabled %}<a href="/support/tickets" {% if request.url.path.startswith('/support/tickets') %}aria-current="page"{% endif %}>チケット</a>{% endif %}
+      {% if 'customer' in page_shells %}<a href="/support/customer/" {% if shell_page == 'customer' %}aria-current="page"{% endif %}>お問い合わせ</a>{% endif %}
+      {% if 'operator' in page_shells %}<a href="/support/operator/" {% if shell_page == 'operator' %}aria-current="page"{% endif %}>サポート対応</a>{% endif %}
       {% endif %}
     </nav>
     {% if account %}
     <div class="account-controls">
-      <span aria-label="ログイン中のユーザー">{{ account.username }} · {{ 'Rev（お客様）' if account.role == 'rev' else 'Dev（サポート担当）' }}</span>
+      <span aria-label="ログイン中のユーザー">{{ account.username }} · {% block account_role %}{{ 'Rev（お客様）' if account.role == 'rev' else 'Dev（サポート担当）' }}{% endblock %}</span>
       <form method="post" action="/support/logout">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="quiet" type="submit">ログアウト</button>

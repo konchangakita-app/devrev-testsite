@@ -50,6 +50,113 @@ def send_chat(client, csrf_token, message, submission=None):
     return client.post("/support/chat", data={"csrf": csrf_token, "message": message, "submission": submission})
 
 
+class SupportPageShellTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        seed_demo()
+
+    def setUp(self):
+        self.env = patch.dict(os.environ, {
+            "SUPPORT_PAGE_SHELLS_ENABLED": "true", "SUPPORT_PAGE_SHELL_ACCESS": "{}",
+        })
+        self.env.start()
+        settings.cache_clear()
+        self.client = TestClient(app, base_url="https://testserver")
+
+    def tearDown(self):
+        self.client.close()
+        self.env.stop()
+        settings.cache_clear()
+
+    def test_shells_require_login_and_can_be_disabled(self):
+        for path in ("/support/customer/", "/support/operator/"):
+            response = self.client.get(path, follow_redirects=False)
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.headers["location"], "/support/")
+        login(self.client, "customer-a")
+        with patch.dict(os.environ, {"SUPPORT_PAGE_SHELLS_ENABLED": "false"}):
+            settings.cache_clear()
+            self.assertNotIn("/support/customer/", self.client.get("/support/").text)
+            for path in ("/support/customer/", "/support/operator/"):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_demo_roles_have_separate_pages(self):
+        login(self.client, "customer-a")
+        customer = self.client.get("/support/customer/")
+        self.assertEqual(customer.status_code, 200)
+        self.assertIn("新しいお問い合わせ", customer.text)
+        self.assertNotIn("/support/operator/", customer.text)
+        self.assertEqual(self.client.get("/support/operator/").status_code, 403)
+        with TestClient(app, base_url="https://testserver") as staff:
+            login(staff, "staff-a")
+            response = staff.get("/support/operator/")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("チケットの詳細・回答", response.text)
+            self.assertNotIn("/support/customer/", response.text)
+            self.assertEqual(staff.get("/support/customer/").status_code, 403)
+
+    def test_rev_can_be_explicitly_assigned_operator_shell(self):
+        with patch.dict(os.environ, {
+            "SUPPORT_PAGE_SHELL_ACCESS": json.dumps({"demo-rev-a": ["operator"]}),
+        }):
+            settings.cache_clear()
+            login(self.client, "customer-a")
+            response = self.client.get("/support/operator/")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("customer-a · サポート担当", response.text)
+            self.assertNotIn("Rev（お客様）", response.text)
+            self.assertEqual(self.client.get("/support/customer/").status_code, 403)
+
+    def test_workspace_selection_rejects_unrelated_workspace(self):
+        login(self.client, "customer-a")
+        choices = [PortalWorkspace("REV-A", "workspace-a", "Support A", "Company A"),
+                   PortalWorkspace("REV-B", "workspace-b", "Support B", "Company B")]
+        with patch.dict(os.environ, {"SUPPORT_PAGE_WORKSPACES_ENABLED": "true"}), \
+             patch("sites.support.main.load_portal_workspaces", return_value=choices):
+            settings.cache_clear()
+            response = self.client.get("/support/customer/?workspace=REV-B")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("選択中：Company B ／ Support B", response.text)
+            self.assertEqual(self.client.get("/support/customer/?workspace=REV-Other").status_code, 404)
+
+    def test_group_policy_overrides_individual_shell_grants(self):
+        login(self.client, "customer-a")
+        with patch.dict(os.environ, {"SUPPORT_PAGE_GROUPS": '{"operator":["group"]}'}), \
+             patch("sites.support.main.load_group_pages", return_value=("operator",)) as resolver:
+            settings.cache_clear()
+            self.assertEqual(self.client.get("/support/customer/").status_code, 403)
+            self.assertEqual(self.client.get("/support/operator/").status_code, 200)
+            self.assertTrue(resolver.called)
+        with patch.dict(os.environ, {"SUPPORT_PAGE_GROUPS": '{"operator":["group"]}'}), \
+             patch("sites.support.main.load_group_pages", return_value=()):
+            settings.cache_clear()
+            self.assertEqual(self.client.get("/support/operator/").status_code, 403)
+
+    def test_customer_reads_reject_unsupported_mode(self):
+        login(self.client, "customer-a")
+        with patch.dict(os.environ, {"SUPPORT_CUSTOMER_TICKET_READS_ENABLED": "true"}), \
+             patch("sites.support.main.ticket_client", side_effect=AssertionError("No unsupported reads")):
+            settings.cache_clear()
+            self.assertEqual(self.client.get("/support/customer/").status_code, 503)
+
+    def test_shells_do_not_fetch_or_submit_business_data(self):
+        with patch.dict(os.environ, {
+            "SUPPORT_PAGE_SHELL_ACCESS": json.dumps({"demo-rev-a": ["customer", "operator"]}),
+        }):
+            settings.cache_clear()
+            login(self.client, "customer-a")
+            with patch("sites.support.main.ticket_client", side_effect=AssertionError("No ticket API")), \
+                 patch("sites.support.main.load_portal_workspaces", side_effect=AssertionError("No directory API")):
+                for path in ("/support/customer/", "/support/operator/"):
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn("no-store", response.headers["cache-control"])
+                    self.assertIn("準備中", response.text)
+                    self.assertNotIn("DEMO-101", response.text)
+                    self.assertNotIn('type="submit">回答', response.text)
+                    self.assertEqual(self.client.post(path, data={"message": "送信不可"}).status_code, 405)
+
+
 class SupportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -665,9 +772,13 @@ class SupportTest(unittest.TestCase):
             "VERCEL_ENV": "production", "SUPPORT_MODE": "conversation-production",
             "SUPPORT_PREVIEW_ACCOUNTS": json.dumps(accounts), "SUPPORT_PRODUCTION_ACCOUNTS": "[]",
             "SUPPORT_PORTAL_DIRECTORY_TOKEN": "directory-reader", "SUPPORT_PRODUCTION_REV_AAT": "test-aat",
+            "SUPPORT_PAGE_SHELLS_ENABLED": "true", "SUPPORT_PAGE_WORKSPACES_ENABLED": "true",
+            "SUPPORT_CUSTOMER_TICKET_READS_ENABLED": "true",
+            "SUPPORT_PAGE_GROUPS": json.dumps({"customer": [f"don:identity:{tenant}:group/Customers"]}),
+            "SUPPORT_PAGE_SHELL_ACCESS": json.dumps({user: ["customer"] for user in users.values()}),
         }), patch("sites.support.main.restaurant_member", return_value=member), patch(
             "sites.support.main.load_portal_workspaces", side_effect=choices,
-        ), patch("sites.support.main.ticket_client", side_effect=lambda token: httpx.Client(
+        ), patch("sites.support.main.load_group_pages", return_value=("customer",)), patch("sites.support.main.ticket_client", side_effect=lambda token: httpx.Client(
             base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"},
             transport=httpx.MockTransport(transport),
         )) as reader:
@@ -676,12 +787,29 @@ class SupportTest(unittest.TestCase):
             with TestClient(preview_app, base_url="https://testserver") as client:
                 login(client, "kon111")
                 self.assertNotIn('action="/support/tickets"', client.get("/support/").text)
+                with patch.dict(os.environ, {"SUPPORT_PAGE_GROUPS": "{}"}), patch(
+                    "sites.support.main.ticket_client", side_effect=AssertionError("Groups required before data"),
+                ):
+                    settings.cache_clear()
+                    self.assertEqual(client.get("/support/customer/?workspace=REV-One").status_code, 503)
+                settings.cache_clear()
                 for choice, visible in ((work1, "TKT-328"), (work3, "TKT-338")):
                     listing = client.get(f"/support/tickets?workspace={choice.id}")
                     self.assertEqual(listing.status_code, 200)
                     self.assertIn('action="/support/tickets"', listing.text)
                     self.assertIn(f'<option value="{choice.id}" selected>', listing.text)
+                    new_listing = client.get("/support/customer/", params={"workspace": choice.id})
+                    self.assertEqual(new_listing.status_code, 200)
+                    for hidden in set(items) - {visible}:
+                        self.assertNotIn(hidden, new_listing.text)
                     for ticket_id in items:
+                        new_detail = client.get("/support/customer/", params={"workspace": choice.id, "ticket": ticket_id})
+                        self.assertEqual(new_detail.status_code, 200 if ticket_id == visible else 404)
+                        if ticket_id == visible:
+                            self.assertIn("顧客向け返信", new_detail.text)
+                            self.assertNotIn("社内向け返信", new_detail.text)
+                            self.assertNotIn("別の返信", new_detail.text)
+                            self.assertNotIn("directory-reader", new_detail.text)
                         url = f"/support/tickets/{ticket_id}?workspace={choice.id}"
                         self.assertEqual(f'href="{url}"' in listing.text, ticket_id == visible)
                         detail = client.get(url)
@@ -701,6 +829,10 @@ class SupportTest(unittest.TestCase):
                                 self.assertIn("<dt>作成日時</dt><dd>2026/12/09 08:10 JST</dd>", detail.text)
                             else:
                                 self.assertNotIn("<dt>担当者</dt>", detail.text)
+                with patch("sites.support.main.ticket_client", side_effect=AssertionError("No API before scope")):
+                    self.assertEqual(client.get("/support/customer/?ticket=TKT-328").status_code, 404)
+                    self.assertEqual(client.get("/support/customer/?workspace=REV-Other&ticket=TKT-328").status_code, 404)
+                    self.assertEqual(client.post("/support/customer/", data={"message": "no write"}).status_code, 405)
                 with patch("sites.support.tickets.PreviewTickets.rev_session", return_value="kon111-session"):
                     detail = client.get("/support/tickets/TKT-328")
                     self.assertEqual(detail.status_code, 200)
@@ -718,6 +850,8 @@ class SupportTest(unittest.TestCase):
                 reader.reset_mock()
                 self.assertEqual(client.get("/support/tickets?workspace=REV-Three").status_code, 404)
                 self.assertEqual(client.get("/support/tickets/TKT-338?workspace=REV-Three").status_code, 404)
+                self.assertEqual(client.get("/support/customer/?workspace=REV-Three").status_code, 404)
+                self.assertEqual(client.get("/support/customer/?workspace=REV-Three&ticket=TKT-338").status_code, 404)
                 reader.assert_not_called()
                 with patch("sites.support.tickets.PreviewTickets.rev_session", return_value="kon212-session"):
                     self.assertEqual(client.get("/support/tickets/TKT-338").status_code, 404)

@@ -6,6 +6,23 @@
 
 ## ローカル起動
 
+### 問い合わせ・回答ページの枠組み
+
+`/support/customer/` と `/support/operator/` に画面の枠組みを追加した。既定ではチケット・記事は未接続で、入力・送信も無効。別設定で業務グループ認可、Rev本人の企業・Workspace選択、問い合わせ側の一覧・詳細・公開返信の読み取りを有効にできる。
+
+既存supportの起動設定とログインに加え、`SUPPORT_PAGE_SHELLS_ENABLED=true` で表示を有効にする。既定は無効で、無効時は両ページとも404、入口も表示しない。デモではRevに問い合わせページ、Devに回答ページを表示する。
+
+グループ設定がない枠組み確認用の非デモ環境では `SUPPORT_PAGE_SHELL_ACCESS` のサーバー専用JSONに、DevRevユーザーDONごとの `customer`／`operator` を指定する。未登録の利用者には表示しない。デモでもこの指定を優先できるため、次の設定でcustomer-aから両方を確認できる。
+
+```bash
+export SUPPORT_PAGE_SHELLS_ENABLED=true
+export SUPPORT_PAGE_SHELL_ACCESS='{"demo-rev-a":["customer","operator"]}'
+```
+
+有効化後は既存のサポートトップに利用可能なページへのリンクが出る。この設定は枠組みの表示許可だけであり、DevRevの業務グループ・チケット共有・記事権限を付与しない。問い合わせデータの読み取りには後述の業務グループ認可を必須にする。既存本番のRev専用ログイン条件やチケット閲覧専用モードは変更していない。
+
+### 既存のローカルデモ
+
 リポジトリのルートで実行します。既存サイトが使う接続先を上書きし、一時ディレクトリの SQLite を使います。
 
 ```bash
@@ -138,3 +155,50 @@ Vercel の Production に限り、`SUPPORT_MODE=conversation-production` で有�
 [Agents async API ガイド](https://developer.devrev.ai/beta/guides/agents-async-api) · [ベータリファレンス](https://developer.devrev.ai/beta/api-reference/ai-agents/ai-agent-events-execute-async) · [Webhook](https://developer.devrev.ai/guides/webhooks)
 
 [チケット一覧](https://developer.devrev.ai/beta/api-reference/works/list) · [チケット詳細](https://developer.devrev.ai/beta/api-reference/works/get) · [返信一覧](https://developer.devrev.ai/beta/api-reference/timeline-entries/list) · [返信作成](https://developer.devrev.ai/api-reference/timeline-entries/create)
+
+### 新ページの業務グループ・Workspace選択
+
+`SUPPORT_PAGE_GROUPS` に `{"customer":["グループDON"],"operator":["グループDON"]}` を設定すると、グループ所属がページ認可の正になります。個人指定・デモ役割へのフォールバックはしません。`SUPPORT_PORTAL_DIRECTORY_TOKEN` をサーバー側で使用し、要求ごとに直接所属を確認します。トークン未設定・取得失敗は許可なしとして扱います。グループ名・他組織のDONは使えません。グループ継承は対象外です。
+
+所属取得は [groups.members.list](https://developer.devrev.ai/beta/api-reference/groups/group-members-list) を使用します。ページ権限はチケットへのアクセス権を付与しません。
+
+`SUPPORT_PAGE_WORKSPACES_ENABLED=true` で、Rev本人に関連付いたWorkspaceを企業別に選択できます。選択値は毎回サーバーで本人の候補と照合し、候補外は404。1件なら自動選択します。問い合わせ側の読み取りは下記の別設定で接続できます。Rev回答側の読み取りは下記の別設定で接続できます。送信は未接続です。Dev担当者の委託・担当範囲解決と、Revオペレーターの委託範囲による追加絞り込みは次段階であり、現在の選択だけを業務データ認可に使わないでください。
+
+kon-jpへのグループ作成・所属変更、実設定の有効化・デプロイは未実施です。
+
+### 問い合わせ側のチケット読み取り
+
+`SUPPORT_CUSTOMER_TICKET_READS_ENABLED=true` は既定で無効です。有効化には `conversation-production`、Rev本人の既存ログイン、`SUPPORT_PAGE_GROUPS`、`SUPPORT_PAGE_WORKSPACES_ENABLED=true`、ディレクトリ読み取り資格情報が必要です。個人指定だけでは読み取りを有効化できません。
+
+`/support/customer/?workspace=REV-...` で本人分を表示し、一覧から `ticket=TKT-...` を選択すると詳細・公開返信を表示します。Workspace未選択ではAPIを呼びません（1件なら自動選択）。候補外Workspace・本人以外のReported by・別Workspace・内部公開・不正なチケットIDは拒否します。コメントも対象オブジェクトかつexternalのみを採用します。既存の `/support/tickets` の取得・照合処理を再利用し、管理資格情報をブラウザへ返しません。
+
+新規起票・追加返信・回答・記事はこの実装では有効化しません。新ページの本番有効化・デプロイは別作業です。
+
+検証記録は [新ページの読み取り検証](support-two-pages-validation.md) を参照。
+
+### Revオペレーターの共有チケット読み取り
+
+`SUPPORT_OPERATOR_TICKET_READS_ENABLED=true` は既定で無効です。既存Revログイン・`conversation-production`・`SUPPORT_PAGE_GROUPS.operator`・Workspace選択・ディレクトリ資格情報に加え、`SUPPORT_OPERATOR_WORKSPACE_ACCESS` へ `{"RevユーザーDON":["委託先Workspace DON"]}` を明示します。これはサーバー側の委託範囲で、本人のDevRev所属との積集合だけを候補に表示します。未登録では対応先を表示しません。
+
+取得処理は以下を確認します。
+
+1. ページの業務グループ所属と、既存Workspace所属・委託範囲。
+2. Workspaceと親Accountの実ID、Workspaceの既存 `external_ref`、Accountの既存 `external_refs`（[公式API](https://developer.devrev.ai/api-reference/accounts/get)）。ブラウザから認証用の参照値を受け取りません。参照がなければ拒否し、顧客・Workspaceを新規作成する値で代用しません。
+3. 5分のRev本人セッション発行。主体・組織・有効期限を照合し、主体にWorkspaceが含まれる形式では選択先との一致も必須。`rev_info` に検証済みAccount／Workspaceの参照を指定します。
+4. 現在のチケット共有が本人、または選択Workspaceで本人が直接所属する設定済みRevグループへ向いていること。グループ所属のWorkspaceは `member_rev_org` で照合します（[公式API](https://developer.devrev.ai/beta/api-reference/groups/group-members-list)）。
+5. チケットの組織・ID・Workspaceを管理側メタデータと本人セッションの応答の両方で照合。外部公開は管理側で明示必須。本人向け応答ではvisibilityの省略だけを許容し、internal明示は拒否。管理側の本文を画面表示の代替にしません。本人セッションで拒否された場合は404です。
+6. 公開コメントかつ同じオブジェクトの履歴だけを本人セッションで取得。
+
+共有解除直後にRev側の権限伝播が遅れても、管理側の共有メタデータが消えれば表示を拒否します。共有の確認・本文の取得には検証済みの内部API経路を使用します。個別／Revグループ共有の一覧・詳細と、共有解除／Workspaceのグループ所属解除後の拒否を実APIで確認済みです。別Workspace所属だけの場合の実API確認と、正式API契約の確定は公開前の残件です。
+
+Revオペレーターの読み取りに加え、下記の公開回答送信を実装しています。社内Devの本番ログイン・担当範囲解決、記事は未接続です。個人PATによる他人名義の返信は追加していません。
+
+### Revオペレーターの公開回答
+
+`SUPPORT_OPERATOR_REPLIES_ENABLED=true` と `SUPPORT_OPERATOR_REPLY_TICKETS=["対象チケットDON"]` の両方が必要です。既定は無効・空です。読み取りの有効化・グループ・Workspace・共有の条件も必要で、チケットのReported by・Ownerを変更せず、Workspace指定のRev本人セッションでexternalコメントを投稿します。管理資格情報への代理投稿は行いません。
+
+フォームは許可された詳細画面にだけ出ます。`POST /support/operator/tickets/{id}/replies` でCSRFと、サーバーが発行した送信IDに結び付いた本人・Workspace・チケットを照合し、送信時点の所属・委託範囲・共有も再確認します。入力は空白のみ不可・4000文字まで。直近5フォームをセッションに保持するため、それより古いフォームは開き直してください。
+
+送信IDを本人・対象オブジェクトに結び付けた `external_ref` を使い、保存済みの本文・公開範囲・投稿者を照合します。[公式API](https://developer.devrev.ai/beta/api-reference/timeline-entries/create)ではexternal_refは対象タイムライン内で一意です。同一ID・同一内容の再送は重複を作らず、本文が異なる場合は409。保存結果の通信が途切れた場合は502として履歴確認を促し、同一IDでの再試行は保存済みか確認してから実行します。並行送信による400／409も同じ照合で扱います。
+
+公開回答は、自動テスト・合成データのブラウザ送信に加え、ユーザーが許可したテスト組織kon-testtest-111の架空TKT-118で実API投稿も確認済みです。本人名義・external・本文一致・1件だけの保存・本文差し替え拒否・権限解除後の送信拒否を確認し、一時共有とグループ所属は復元しました。合成コメント1件だけを検証記録として残しています。本番設定・デプロイは変更していません。

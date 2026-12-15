@@ -1,0 +1,59 @@
+{% extends "page_shell_base.html" %}
+{% block title %}サポート対応{% endblock %}
+{% block page_heading %}サポート対応{% endblock %}
+{% block page_description %}共有されたお問い合わせを確認し、お客様への回答をまとめる場所。{% endblock %}
+{% block workspace_content %}
+<div class="operator-workspace">
+  <section class="panel workspace-section queue-panel" aria-labelledby="queue-title">
+    <div class="section-heading"><div><p class="section-kicker">INBOX</p><h2 id="queue-title">対応チケット</h2></div><span class="item-count">{{ shell_tickets|length }}件</span></div>
+    <p class="queue-caption">ご自身の対応範囲にあるチケットが表示されます。</p>
+    <label class="visually-hidden" for="operator-ticket-search">対応チケットを検索</label>
+    <input id="operator-ticket-search" type="search" placeholder="チケットを検索" disabled>
+    {% if shell_tickets %}
+    <ul class="ticket-list">
+      {% for item in shell_tickets %}<li><a href="?{{ {'workspace': selected_workspace.id, 'ticket': item.id}|urlencode }}"{% if shell_ticket and shell_ticket.id == item.id %} aria-current="true"{% endif %}>
+        <span><small>{{ item.id }}</small><strong>{{ item.title }}</strong></span><span class="ticket-state">{{ item.status }}</span>
+      </a></li>{% endfor %}
+    </ul>
+    {% elif shell_reads_enabled and not selected_workspace %}<p>対応先の企業・ワークスペースを選択してください。</p>
+    {% else %}
+    <div class="empty-state queue-empty"><span class="empty-state-icon" aria-hidden="true">✓</span><h3>対応チケットはありません</h3><p>共有されたお問い合わせが、ここに表示されます。</p></div>
+    {% endif %}
+  </section>
+  <div class="workspace-primary">
+    <section class="panel workspace-section answer-panel" aria-labelledby="answer-title">
+      <div class="section-heading"><div><p class="section-kicker">CUSTOMER SUPPORT</p><h2 id="answer-title">チケットの詳細・回答</h2></div></div>
+      {% if shell_ticket %}
+      <p class="ticket-id">{{ shell_ticket.id }} · {{ shell_ticket.status }}</p>
+      <h3>{{ shell_ticket.title }}</h3><p class="message-body">{{ shell_ticket.description }}</p>
+      <h3>公開返信</h3>
+      <ol class="history">{% for reply in shell_replies %}<li><strong>{{ reply.author }}</strong>{% if reply.posted_at %}<span> · {{ reply.posted_at }}</span>{% endif %}<p class="message-body">{{ reply.body }}</p></li>{% else %}<li>返信はまだありません。</li>{% endfor %}</ol>
+      {% else %}
+      <div class="selection-placeholder answer-placeholder"><span aria-hidden="true">↖</span><h3>対応するチケットを選択</h3><p>お問い合わせ内容と、これまでのやり取りを確認できます。</p></div>
+      {% endif %}
+      {% if operator_reply_enabled %}
+      <form class="shell-composer" method="post" action="/support/operator/tickets/{{ shell_ticket.id }}/replies">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="workspace" value="{{ selected_workspace.id }}">
+        <input type="hidden" name="submission" value="{{ operator_submission }}">
+        <div class="answer-label"><label for="operator-reply">お客様への回答</label><span class="public-reply-badge">お客様に公開</span></div>
+        <textarea id="operator-reply" name="message" rows="5" maxlength="4000" required></textarea>
+        <div class="shell-composer-footer"><span>お客様に公開され、ご自身の名義で保存されます。</span><button type="submit">回答を送信</button></div>
+      </form>
+      {% else %}
+      <div class="shell-composer">
+        <div class="answer-label"><label for="operator-reply">お客様への回答</label><span class="public-reply-badge">お客様に公開</span></div>
+        <textarea id="operator-reply" rows="5" placeholder="回答の送信機能を準備しています。" disabled></textarea>
+        <div class="shell-composer-footer"><span>送信した回答はお客様から閲覧できます。</span><button type="button" disabled>回答を送信</button></div>
+      </div>
+      {% endif %}
+    </section>
+    <section class="panel workspace-section" aria-labelledby="operator-articles-title">
+      <div class="section-heading"><div><h2 id="operator-articles-title">対応に使う記事</h2><p>閲覧権限のある記事を参照できます。</p></div></div>
+      <label class="visually-hidden" for="operator-article-search">参照記事を検索</label>
+      <input id="operator-article-search" type="search" placeholder="手順やヘルプ記事を検索" disabled>
+      <div class="article-empty"><h3>参照記事を準備しています</h3><p>回答に役立つヘルプや手順が、ここに表示されます。</p></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
