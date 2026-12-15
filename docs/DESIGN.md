@@ -145,6 +145,8 @@ flowchart TB
 | `/it-sier/` | IT SIer サービスサイト | エンドユーザー（顧客企業） | 📋 未実装（ポータルに Coming soon 可） | 顧客向け app_id |
 | `/retail/` | 小売 EC / 店舗サイト | エンドユーザー（購買者） | 📋 未実装（ポータルに Coming soon 可） | 顧客向け app_id |
 | `/support/` | 独自サポートサイト | サポート用アカウント保有者 | ローカルデモ・接続プレビュー | — |
+| `/support/customer/` | お問い合わせページ（案） | エンドユーザー・代理問い合わせSIer | 計画中 | — |
+| `/support/operator/` | サポート対応ページ（案） | 協力会社Revオペレーター・社内Dev担当者 | 計画中 | — |
 
 **社内サイト（`/employee/`）は事業横断で共通。** 事業固有の社内手順は KB のカテゴリ・タグでフィルタする。
 
@@ -174,6 +176,7 @@ flowchart TB
 - オペレーターは内部記事の遮断を目的にRevを第一候補とする。内部記事の非閲覧と委託範囲の回答を両立できる方式を検証後に採用する。詳細・未決定事項・完了条件は [サポートアクセス計画書](support-access-plan.md) に記録する。現行動作の変更はまだ行わない。
 - テスト組織では、対象Workspaceを指定したRev本人セッションと個別／Revグループ共有による返信を確認した。SIerも複数顧客のAccount配下のWorkspaceへ関連付け、選択先を認証に反映すると継続返信できた。[実測結果](support-workspace-sharing-validation.md)を踏まえ、Rev案を第一候補にする。内部APIの正式利用経路・画面・通知・グループ失効・記事の全経路の境界は引き続き検証する。
 - [標準ポータル・PLuGの検証](support-portal-validation.md)でも共有チケットの一覧・詳細・Rev本人名義返信を確認した。最小構築は閲覧・公開返信とし、Owner・状態管理は社内Devが担う候補とする。Rev返信後の要応答状態の変化を観測したため、通知・SLA上の回答扱いは別途確認する。
+- 次の作業は、kon-jpの既存supportを参考に問い合わせ／回答の2ページを追加する計画の具体化とする。[2ページ追加計画](support-two-pages-plan.md)の第一案は `/support/customer/` と `/support/operator/`。既存supportの共通基盤を再利用し、通知・メール配送・SLAの追加検証は今回の範囲外とする。前項までの通知・SLAの観測は記録として残し、新ページ計画の前提となる追加調査にはしない。
 
 #### `/it-sier/` — IT SIer（顧客向け）※将来
 
@@ -567,6 +570,7 @@ Git リポジトリ（devrev-samplesite） 1つ
 
 | 日付 | 決定 | 理由・メモ |
 |------|------|------------|
+| 2026-12-15 | kon-jp既存supportを参考に問い合わせ／回答2ページの追加計画を作成 | 同一support配下と共通ログインを第一案とし、チケット業務と記事権限を組み込む。通知・メール配送・SLAの追加検証は対象外。詳細は `support-two-pages-plan.md` |
 | 2026-12-15 | Revオペレーターの最小構築範囲を共有チケットの閲覧・公開返信とする候補を記録 | 標準画面でも成立。ただしRev返信後のneeds_response変化と通知未着があり、Owner・状態管理は社内Devで維持して評価する |
 | 2026-12-15 | Rev回答の第一候補をWorkspace指定＋チケット共有とする | テスト組織でReported byを変えない個別／グループ共有の本人名義返信とSIerの顧客切替を確認。正式API・画面・通知・失効の確認後に実装方式を確定する |
 | 2026-12-15 | サポートを問い合わせ側（エンドユーザー・SIer）と回答側（協力会社・社内）に分けて計画する | 記事A／B／内部と顧客・委託範囲の認可を分離。Rev回答・代理共有の実現性は未確定。詳細は `support-access-plan.md` |
@@ -610,6 +614,7 @@ Git リポジトリ（devrev-samplesite） 1つ
 | `docs/support-access-plan.md` | サポートページ・Rev／Devグループ・代理問い合わせの計画 | 検証項目と実装フェーズ。設計方針の正は本ファイル |
 | `docs/support-workspace-sharing-validation.md` | Workspace指定・Rev共有・SIerの実環境検証 | 成立条件、API経路の制約、内部情報の境界、失効に関する記録 |
 | `docs/support-portal-validation.md` | 標準ポータル・PLuG・通知比較 | 画面での共有返信、要応答状態と通知の未確定事項 |
+| `docs/support-two-pages-plan.md` | kon-jp参考の問い合わせ／回答ページ追加計画 | URL・画面・既存実装の再利用・構築順序・対象範囲 |
 | `docs/future-multi-plug.md` | マルチ PLuG 拡張手順（将来） | 製品リリース後のアップデート用 |
 | `scripts/manage_invite_tokens.py` | デモ招待トークン発行・一覧・無効化 | Agent 運用（§7.2） |
 | `docs/demo-invite-links.md` | 招待リンクの確認・作成・無効化手順 | 運用者向け |
