@@ -1,6 +1,6 @@
 # kon-jp 本番用設定一覧
 
-調査日: 2026-12-16（JST）。状態: **3会員を本番サイトへ登録し、問い合わせ／回答ページと記事A/Bをデプロイ済み。TKT-351に限りOPの公開回答とカスタマー側表示も検証済み。実ログインでの確認結果は[本番公開検証](support-kon-jp-production-validation.md)を参照。**
+調査日: 2026-12-16（JST）。状態: **3会員を本番サイトへ登録し、問い合わせ／回答ページと記事A/Bをデプロイ済み。TKT-351に限りOPの公開回答とカスタマーの追加返信を双方向で検証済み。実ログインでの確認結果は[本番公開検証](support-kon-jp-production-validation.md)を参照。**
 
 [機械照合用JSON](config/support-kon-jp-production.json)に、確認したID・候補・未設定項目と、初期設定案および今回の適用設定を保存した。[初期設定と実API検証結果](support-kon-jp-initial-provisioning.md)も参照。このJSONは台帳であり、アプリが自動で読む設定ファイルではない。proposed_settingsは記事・ページ閲覧のみ有効。既存の基本設定を含まないため、そのまま全環境設定として投入しない。既存のアカウント・資格情報を上書きする完全な環境設定ではない。
 
@@ -86,7 +86,7 @@ VercelのプロジェクトID・稼働デプロイ・GitHub連携先をAPIで照
 | 担当Devの参考 | `don:identity:dvrv-jp-1:devo/6M2YuzjOnn:devu/1`、active | 未確定 |
 | 参考元 | 既存TKT-347のルーティングメタデータ | 本文は取得・転記対象外 |
 | 新規起票資格情報 | SUPPORT_CUSTOMER_CREATE_TOKEN | Production未登録、専用サーバー資格情報が必要 |
-| 起票／追加返信先 | CUSTOMER_WRITE_WORKSPACES | 未選択 |
+| 追加返信先 | CUSTOMER_WRITE_WORKSPACES | 初期Workspace 1件、TKT-351の許可リストも必須 |
 | オペレーター委託先 | OPERATOR_WORKSPACE_ACCESS | 初期Workspace 1件を適用済み |
 | 回答可能チケット | OPERATOR_REPLY_TICKETS | TKT-351だけ |
 
@@ -111,8 +111,9 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 | SUPPORT_OPERATOR_TICKET_READS_ENABLED | true | 共有されたデモ3件だけを表示確認済み |
 | SUPPORT_OPERATOR_WORKSPACE_ACCESS | 初期opのDON→REV-1Fsq9ZcVNの実DON | この1件のみ、本番適用済み |
 | SUPPORT_CUSTOMER_CREATES_ENABLED | false | 起票先・Part・Owner・資格情報の確認後にtrue |
-| SUPPORT_CUSTOMER_REPLIES_ENABLED | false | 対象Workspace・本人返信確認後にtrue |
-| SUPPORT_CUSTOMER_WRITE_WORKSPACES | 空配列 | 承認済み起票／追加返信先DON |
+| SUPPORT_CUSTOMER_REPLIES_ENABLED | true | TKT-351への本人返信とOP表示を確認済み |
+| SUPPORT_CUSTOMER_REPLY_TICKETS | ticket/351の完全DONだけ | 空配列なら全件拒否。他2件の送信も403 |
+| SUPPORT_CUSTOMER_WRITE_WORKSPACES | 初期REV-1Fsq9ZcVNの完全DONだけ | 起票は無効、返信はチケット単位の許可も必須 |
 | SUPPORT_CUSTOMER_CREATE_PART | 空 | 承認したPart DON |
 | SUPPORT_CUSTOMER_CREATE_OWNER | 空 | 承認したactive Dev DON |
 | SUPPORT_CUSTOMER_CREATE_TOKEN | JSONに値を置かない | 専用サーバー資格情報を秘密情報ストアに登録 |
@@ -129,7 +130,7 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 | SUPPORT_STAFF_WORKSPACE_ACCESS | 空 | 同上 |
 | SUPPORT_STAFF_SELF_TOKENS | 空 | 個人PATは本番採用しない |
 
-新ページ関連キーはProductionへ登録済み。ページ・Workspace・記事・本人／共有チケット読み取りを有効化済み。OP公開回答はTKT-351だけ。顧客起票・追加返信と社員認証は無効のまま。既存のSUPPORT_MODE、SUPPORT_PREVIEW_ACCOUNTS、SUPPORT_PRODUCTION_ACCOUNTS、SUPPORT_PRODUCTION_REV_AAT、SUPPORT_PORTAL_DIRECTORY_TOKEN、およびチャット・Webhook関連キーは登録済みで、保全対象。値を確認できたという意味ではない。
+新ページ関連キーはProductionへ登録済み。ページ・Workspace・記事・本人／共有チケット読み取りを有効化済み。OP公開回答はTKT-351だけ。顧客追加返信はTKT-351だけを有効化。顧客起票と社員認証は無効のまま。既存のSUPPORT_MODE、SUPPORT_PREVIEW_ACCOUNTS、SUPPORT_PRODUCTION_ACCOUNTS、SUPPORT_PRODUCTION_REV_AAT、SUPPORT_PORTAL_DIRECTORY_TOKEN、およびチャット・Webhook関連キーは登録済みで、保全対象。値を確認できたという意味ではない。
 
 既存アカウント対応JSONの選択取得を試みたが応答にvalueが含まれず、mode・登録アカウントの内容は未照合。ローカル.envのSupportSettingsはdisabled・アカウント0件であり、本番値として採用しない。資格情報の主体・組織・期限についても、登録有無の確認と実利用可能性を区別している。
 
@@ -137,9 +138,11 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 
 - 顧客チケットの作成先Part・Owner、書き込み資格情報、許可Workspaceの確定。
 - 回答対象を増やす場合は、対象チケットの共有とサイトの許可リストを両方追加する。
-- 顧客起票・追加返信は別途有効化して保存結果・範囲外拒否を確認。
+- 顧客の新規起票を別途有効化して保存結果・範囲外拒否を確認。返信対象を増やす場合もチケット単位の許可リストを更新する。
 - 社員認証方式と権限解除の反映時間は後続検討。
 
 切り戻しはページ・記事の有効化フラグをfalseにして再デプロイする。従来デプロイIDは本番公開検証記録に保存。会員やDevRev設定を削除する必要はない。
 
 TKT-351の回答保存と顧客側表示、重複防止、他チケットの拒否は[OP回答検証](support-kon-jp-operator-reply-validation.md)を参照。
+
+カスタマーからの追加返信、OP側表示、重複防止・範囲外拒否は[カスタマー追加返信検証](support-kon-jp-customer-reply-validation.md)を参照。
