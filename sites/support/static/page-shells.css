@@ -100,3 +100,33 @@
 .ticket-attribute-sidebar .ticket-property pre { font-size: .6875rem; }
 @media (max-width: 1050px) { .operator-workspace .ticket-detail-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) { .ticket-detail-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* Operator pages use a distinct theme across tickets and knowledge articles. */
+body.support-page-operator {
+  min-height: 100vh;
+  background: #f2ecf9;
+  color: #30233f;
+  --ink: #30233f;
+  --muted: #665473;
+  --line: #d9cce7;
+  --brand: #653595;
+}
+.support-page-operator .site-header { background: #352044; }
+.support-page-operator .account-controls span { color: #eee1fa; }
+.support-page-operator nav a[aria-current] { background: #674381; }
+.support-page-operator .quiet { border-color: #b29ac4; }
+.support-page-operator .workspace-context { background: #e7dbf3; }
+.support-page-operator .workspace-status { background: #f8f3fd; border-color: #cdb6e1; }
+.support-page-operator .workspace-status > span { background: #8c60b0; }
+.support-page-operator .panel { background: #fffcff; }
+.support-page-operator .queue-panel, .support-page-operator .ticket-attribute-sidebar { background: #f9f3ff; }
+.support-page-operator .ticket-list a[aria-current="true"] { background: #e9daf7; }
+.support-page-operator .ticket-state, .support-page-operator .item-count,
+.support-page-operator .public-reply-badge { background: #eee2f8; color: #60338b; }
+.support-page-operator .selection-placeholder,
+.support-page-operator .empty-state-icon,
+.support-page-operator .ticket-property pre,
+.support-page-operator .history li { background: #f1e9f9; }
+.support-page-operator input:disabled, .support-page-operator textarea:disabled { background: #f6f0fb; }
+.support-page-operator button:disabled { background: #e5d8ef; color: #675078; }
+.support-page-operator :focus-visible { outline-color: #8a50bd; }

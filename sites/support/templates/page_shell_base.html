@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block body_class %}support-page-{{ shell_page }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="/support/static/page-shells.css">{% endblock %}
 {% block layout %}support-workspace{% endblock %}
 {% block account_role %}{{ 'お問い合わせ窓口' if shell_page == 'customer' else 'サポート担当' }}{% endblock %}
