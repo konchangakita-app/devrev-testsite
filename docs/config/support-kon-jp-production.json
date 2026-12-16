@@ -1,0 +1,782 @@
+{
+  "schema_version": 1,
+  "status": "draft-not-applied",
+  "observed_at": "2026-12-16T01:12:11.011243+00:00",
+  "target": {
+    "devrev_org": "kon-jp",
+    "devrev_tenant": "dvrv-jp-1:devo/6M2YuzjOnn",
+    "devrev_org_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn",
+    "vercel_project_id": "prj_KLo1g91l2NkD1u72cq287mEI38D1",
+    "vercel_project_name": "devrev-testsite",
+    "production_alias": "devrev-testsite.vercel.app",
+    "production_deployment_id": "dpl_2U7FvGocguh5KBG2inC84EFPFxTv",
+    "production_commit": "8c7ccbae4417e88a373ac71843d5ff6497b279a7",
+    "github_main_commit": "8c7ccbae4417e88a373ac71843d5ff6497b279a7",
+    "local_baseline_commit": "de4bd1d6c913b3a7da9162104d444ccda8958561"
+  },
+  "scope": {
+    "initial": "Rev end users, SIer, and outsourced Rev operators",
+    "personal_Dev_PAT_in_production": false,
+    "deferred": [
+      "employee authentication / AAT or additional Rev account design",
+      "revocation propagation time policy"
+    ]
+  },
+  "new_group_plan": [
+    {
+      "name": "REV_EndUsers",
+      "member_type": "rev_user",
+      "type": "static",
+      "id": null,
+      "status": "not_created"
+    },
+    {
+      "name": "REV_Partners",
+      "member_type": "rev_user",
+      "type": "static",
+      "id": null,
+      "status": "not_created"
+    },
+    {
+      "name": "REV_Operators",
+      "member_type": "rev_user",
+      "type": "static",
+      "id": null,
+      "status": "not_created"
+    },
+    {
+      "name": "REV_KB_A_Readers",
+      "member_type": "rev_user",
+      "type": "static",
+      "id": null,
+      "status": "not_created"
+    },
+    {
+      "name": "REV_KB_B_Readers",
+      "member_type": "rev_user",
+      "type": "static",
+      "id": null,
+      "status": "not_created"
+    }
+  ],
+  "role_mapping_plan": {
+    "customer": [
+      "REV_EndUsers",
+      "REV_Partners"
+    ],
+    "operator": [
+      "REV_Operators"
+    ],
+    "article_A": [
+      "REV_KB_A_Readers"
+    ],
+    "article_B": [
+      "REV_KB_B_Readers"
+    ],
+    "article_internal": []
+  },
+  "proposed_settings": {
+    "page_shells_enabled": false,
+    "page_shell_access": {},
+    "page_groups": {
+      "customer": [],
+      "operator": []
+    },
+    "page_workspaces_enabled": false,
+    "customer_ticket_reads_enabled": false,
+    "operator_ticket_reads_enabled": false,
+    "customer_creates_enabled": false,
+    "customer_replies_enabled": false,
+    "customer_write_workspaces": [],
+    "customer_create_part": "",
+    "customer_create_owner": "",
+    "operator_replies_enabled": false,
+    "operator_reply_tickets": [],
+    "operator_workspace_access": {},
+    "articles_enabled": false,
+    "article_catalog": {},
+    "article_groups": {
+      "A": [],
+      "B": [],
+      "internal": []
+    },
+    "article_resource_hosts": [],
+    "article_body_download_hosts": [
+      "devrev-artifacts-prod-apnortheast1.s3-accelerate.dualstack.amazonaws.com"
+    ],
+    "staff_enabled": false,
+    "staff_ticket_reads_enabled": false,
+    "staff_replies_enabled": false,
+    "staff_self_tokens": {},
+    "staff_workspace_access": {}
+  },
+  "preserve_existing_keys": [
+    "SUPPORT_MODE",
+    "SUPPORT_PREVIEW_ACCOUNTS",
+    "SUPPORT_PRODUCTION_ACCOUNTS",
+    "SUPPORT_PRODUCTION_REV_AAT",
+    "SUPPORT_PORTAL_DIRECTORY_TOKEN",
+    "SUPPORT_AGENT_ID",
+    "SUPPORT_AGENT_TOKEN",
+    "SUPPORT_AGENT_ROUTE",
+    "SUPPORT_CONVERSATION_TOKEN",
+    "SUPPORT_WEBHOOK_ID",
+    "SUPPORT_WEBHOOK_SECRET",
+    "SUPPORT_WEBHOOK_VERIFY_KEY"
+  ],
+  "production_support_key_registration": [
+    "SUPPORT_AGENT_ID",
+    "SUPPORT_AGENT_ROUTE",
+    "SUPPORT_AGENT_TOKEN",
+    "SUPPORT_CONVERSATION_TOKEN",
+    "SUPPORT_MODE",
+    "SUPPORT_PORTAL_DIRECTORY_TOKEN",
+    "SUPPORT_PREVIEW_ACCOUNTS",
+    "SUPPORT_PRODUCTION_ACCOUNTS",
+    "SUPPORT_PRODUCTION_REV_AAT",
+    "SUPPORT_TICKET_FIXTURES",
+    "SUPPORT_WEBHOOK_ID",
+    "SUPPORT_WEBHOOK_SECRET",
+    "SUPPORT_WEBHOOK_VERIFY_KEY"
+  ],
+  "secret_requirements": [
+    {
+      "key": "SUPPORT_PRODUCTION_REV_AAT",
+      "production_key_registered": true,
+      "value_verified": false
+    },
+    {
+      "key": "SUPPORT_PORTAL_DIRECTORY_TOKEN",
+      "production_key_registered": true,
+      "value_verified": false
+    },
+    {
+      "key": "SUPPORT_CUSTOMER_CREATE_TOKEN",
+      "production_key_registered": false,
+      "value_verified": false
+    }
+  ],
+  "existing_test_rev": {
+    "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/1EqomwJXy",
+    "display_id": "REVU-1EqomwJXy",
+    "business_role": null,
+    "site_account_mapping_verified": false,
+    "workspaces": [
+      {
+        "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
+        "display_id": "REV-1Fsq9ZcVN",
+        "session_context_ready": true
+      },
+      {
+        "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1FQFk5l7S",
+        "display_id": "REV-1FQFk5l7S",
+        "session_context_ready": true
+      },
+      {
+        "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/zk6GWFax",
+        "display_id": "REV-zk6GWFax",
+        "session_context_ready": true
+      },
+      {
+        "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/LGnVSX69",
+        "display_id": "REV-LGnVSX69",
+        "session_context_ready": true
+      }
+    ],
+    "own_external_ticket_count": 25,
+    "own_external_ticket_ids": [
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/343",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/342",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/341",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/340",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/339",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/338",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/337",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/336",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/335",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/334",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/333",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/332",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/331",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/330",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/329",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/328",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/327",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/326",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/325",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/324",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/322",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/321",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/197",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/195",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/189"
+    ]
+  },
+  "available_workspaces": [
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/zk6GWFax",
+      "display_id": "REV-zk6GWFax",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1Byv5fhJY",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/CA53wmB3",
+      "display_id": "REV-CA53wmB3",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/VKLEQPWR",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1WOCYVSB",
+      "display_id": "REV-1WOCYVSB",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/ciDCMyqf",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/w6m5S3a7",
+      "display_id": "REV-w6m5S3a7",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/14Uun7Hyo",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/XstwQT9H",
+      "display_id": "REV-XstwQT9H",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/14VqHtmTG",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/kjCaStme",
+      "display_id": "REV-kjCaStme",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/RSpjTV5T",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1FQFk5l7S",
+      "display_id": "REV-1FQFk5l7S",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1Byv5fhJY",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
+      "display_id": "REV-1Fsq9ZcVN",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1Byv5fhJY",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/W7VQPJ5t",
+      "display_id": "REV-W7VQPJ5t",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/fGNcJ3gC",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/4DPWJhJO",
+      "display_id": "REV-4DPWJhJO",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/yNe1xmZL",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/MKA6Ncav",
+      "display_id": "REV-MKA6Ncav",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1Byv5fhJY",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1GtbwVvRo",
+      "display_id": "REV-1GtbwVvRo",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/pmrxh5RH",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/NOCtoY1N",
+      "display_id": "REV-NOCtoY1N",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/12m1EiBv1",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/q20NH7Kn",
+      "display_id": "REV-q20NH7Kn",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/pstt7Nef",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/m7fWUyR5",
+      "display_id": "REV-m7fWUyR5",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/De95P2ry",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/PplzD5dw",
+      "display_id": "REV-PplzD5dw",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/DQMCW0eD",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/VsxjnIfd",
+      "display_id": "REV-VsxjnIfd",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/E9VKbMwZ",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/ibms5IJl",
+      "display_id": "REV-ibms5IJl",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/17wUil7ee",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/s9dqndg2",
+      "display_id": "REV-s9dqndg2",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/IkzBla2d",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/123KOG95q",
+      "display_id": "REV-123KOG95q",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/ACbQoyKC",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/ItbbNUrL",
+      "display_id": "REV-ItbbNUrL",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/YHSdHgPv",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/xmvoWM2n",
+      "display_id": "REV-xmvoWM2n",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/NvQB08NL",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/kSWjYZd3",
+      "display_id": "REV-kSWjYZd3",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1CxLipLyP",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/aDDf0NwZ",
+      "display_id": "REV-aDDf0NwZ",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1HiM0DnCR",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/Oy79U3a4",
+      "display_id": "REV-Oy79U3a4",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/75qr6vsF",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/136OlSG52",
+      "display_id": "REV-136OlSG52",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/2xBTlkiZ",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/gm8JXCQg",
+      "display_id": "REV-gm8JXCQg",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/nub1gqA1",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/mJxOFs1Y",
+      "display_id": "REV-mJxOFs1Y",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1A4Cs1hwW",
+      "session_context_ready": true
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/LGnVSX69",
+      "display_id": "REV-LGnVSX69",
+      "account_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/Zjcd05jR",
+      "session_context_ready": true
+    }
+  ],
+  "available_published_external_articles": [
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/150",
+      "display_id": "ART-150",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/default1"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/144",
+      "display_id": "ART-144",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/5"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/139",
+      "display_id": "ART-139",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/141",
+      "display_id": "ART-141",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/143",
+      "display_id": "ART-143",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/66",
+      "display_id": "ART-66",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/65",
+      "display_id": "ART-65",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": true
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/64",
+      "display_id": "ART-64",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/17"
+      ],
+      "unresolved_share_member": true
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/63",
+      "display_id": "ART-63",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/17"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/62",
+      "display_id": "ART-62",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/16"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/61",
+      "display_id": "ART-61",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/16"
+      ],
+      "unresolved_share_member": true
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/60",
+      "display_id": "ART-60",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "text/plain"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/12"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/59",
+      "display_id": "ART-59",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "text/plain"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/12"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/38",
+      "display_id": "ART-38",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/default10"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/36",
+      "display_id": "ART-36",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/35",
+      "display_id": "ART-35",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/13",
+      "display_id": "ART-13",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/3",
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/14",
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/default1"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/12",
+      "display_id": "ART-12",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/11",
+      "display_id": "ART-11",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/4",
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/default1"
+      ],
+      "unresolved_share_member": true
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/10",
+      "display_id": "ART-10",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "application/pdf"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/3"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/9",
+      "display_id": "ART-9",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/default1"
+      ],
+      "unresolved_share_member": true
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/1",
+      "display_id": "ART-1",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/default1"
+      ],
+      "unresolved_share_member": true
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/140",
+      "display_id": "ART-140",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/142",
+      "display_id": "ART-142",
+      "classification": null,
+      "status": "needs_A_or_B_review",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [],
+      "known_rev_share_groups": [],
+      "unresolved_share_member": false
+    }
+  ],
+  "create_routing_reference": {
+    "lookup_status": 200,
+    "approved_create_default": false,
+    "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/347",
+    "display_id": "TKT-347",
+    "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
+    "account": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:account/1Byv5fhJY",
+    "part": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:capability/11",
+    "owners": [
+      "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:devu/1"
+    ],
+    "reported_by": [
+      "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/1FRjdxjMz",
+      "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/ggOfhARI"
+    ],
+    "visibility": "external"
+  },
+  "sharing_role_lookup": {
+    "article": {
+      "status": 400,
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:role/default132",
+      "verified": false
+    },
+    "ticket": {
+      "status": 400,
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:role/default415",
+      "verified": false
+    }
+  },
+  "pending_required_for_activation": [
+    "Create and verify the five dedicated static Rev groups",
+    "Confirm end-user / SIer / operator identities and existing site account bindings",
+    "Select supported customer workspaces and explicitly delegated operator workspaces",
+    "Select article A/B IDs and corresponding native Visible to groups",
+    "Confirm create Part/Owner and dedicated server write credential",
+    "Select operator reply ticket IDs and native ticket shares",
+    "Verify existing production credential identities/expiry without exporting values",
+    "Push and deploy reviewed implementation with feature flags disabled, then enable in phases"
+  ],
+  "checks": {
+    "unique_group_ids": true,
+    "unique_article_ids": true,
+    "all_workspace_contexts_valid": true,
+    "routing_part_exists": true,
+    "routing_owner_active": true,
+    "org_and_project_repository_match": true,
+    "all_new_flags_disabled": true,
+    "no_Dev_personal_tokens_in_proposal": true,
+    "no_secret_values_exported": true,
+    "external_writes_performed": false,
+    "ready_for_activation": false
+  },
+  "production_base_configuration_inspection": {
+    "source": "Vercel Production base settings, selected non-secret fields only",
+    "key_states": {
+      "SUPPORT_MODE": {
+        "registered": true,
+        "value_available": false
+      },
+      "SUPPORT_PRODUCTION_ACCOUNTS": {
+        "registered": true,
+        "value_available": false
+      },
+      "SUPPORT_PREVIEW_ACCOUNTS": {
+        "registered": true,
+        "value_available": false
+      }
+    },
+    "account_bindings_verified": false
+  }
+}
