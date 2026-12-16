@@ -465,7 +465,8 @@ class PreviewTickets:
             *fields.items(),
         ))
 
-    def rev_session(self, account: TicketAccount, *, workspace: WorkspaceSessionContext | None = None) -> str:
+    def rev_session(self, account: TicketAccount, *, workspace: WorkspaceSessionContext | None = None,
+                    surface_id: str | None = None) -> str:
         if not isinstance(account, PreviewAccount) or account.role != "rev":
             raise HTTPException(403, "Revユーザーとしてログインしてください。")
         expected = account.devrev_user_id.split(":")
@@ -477,6 +478,11 @@ class PreviewTickets:
             raise HTTPException(503, "Rev認証の設定をご確認ください。")
 
         request = {"rev_info": {"user_ref": account.rev_user_ref}}
+        if surface_id:
+            tenant = ':'.join(expected[2:4])
+            if not re.fullmatch(rf'don:core:{re.escape(tenant)}:plug_setting/[A-Za-z0-9]+', surface_id):
+                raise HTTPException(503, "チャットの組織が一致しません。")
+            request["rev_info"]["surface_id"] = surface_id
         if workspace:
             if workspace.workspace_id.split(":")[:4] != expected[:4]:
                 raise HTTPException(503, "ワークスペースの組織が一致しません。")
@@ -487,7 +493,7 @@ class PreviewTickets:
 
         try:
             response = self.api.post(
-                "/auth-tokens.create",
+                "/internal/auth-tokens.create" if surface_id else "/auth-tokens.create",
                 headers={"Authorization": f"Bearer {self.rev_aat}"},
                 json=request,
             )

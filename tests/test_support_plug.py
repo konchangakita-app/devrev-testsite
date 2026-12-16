@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 import test_support_customers as customer_fixtures
 import test_support_operators as fixtures
-from sites.support.plug import customer_plug_app_id, issue_customer_plug_session
+from sites.support.plug import customer_plug_app_id, customer_plug_surface_id, issue_customer_plug_session
 
 
 class CustomerPlugTest(unittest.TestCase):
@@ -60,15 +60,23 @@ class CustomerPlugTest(unittest.TestCase):
         encoded = base64.b64encode((self.cfg.customer_plug_app_id + '__|__2026-06-04 UTC').encode()).decode()
         self.cfg.customer_plug_app_id = 'DvRvStP' + encoded + 'xlxendsDvRv'
         self.assertEqual(customer_plug_app_id(self.cfg), self.cfg.customer_plug_app_id)
+        self.assertEqual(customer_plug_surface_id(self.cfg), f'don:core:{fixtures.TENANT}:plug_setting/1')
+
+    def test_non_plug_surface_cannot_mint_chat_session(self):
+        self.cfg.customer_plug_app_id = f'don:core:{fixtures.TENANT}:article/151'
+        with patch('sites.support.plug.httpx.Client') as client:
+            with self.assertRaises(HTTPException):
+                issue_customer_plug_session(self.cfg, self.fixture.account)
+            client.assert_not_called()
 
     def test_token_issuer_uses_aat_and_verified_rev_without_traits_or_pat(self):
         seen = []
         def transport(request):
             seen.append(request)
-            self.assertEqual(request.url.path, '/auth-tokens.create')
+            self.assertEqual(request.url.path, '/internal/auth-tokens.create')
             self.assertEqual(request.headers['Authorization'], 'Bearer '+self.cfg.production_rev_token)
             self.assertEqual(json.loads(request.content), {
-                'rev_info': {'user_ref': 'existing-operator'}, 'expires_in_mins': 5,
+                'rev_info': {'user_ref': 'existing-operator', 'surface_id': self.cfg.customer_plug_app_id}, 'expires_in_mins': 5,
                 'requested_token_type': 'urn:devrev:params:oauth:token-type:session',
             })
             return httpx.Response(201, json={'access_token': fixtures.jwt(fixtures.USER)})

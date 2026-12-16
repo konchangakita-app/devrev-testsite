@@ -1207,14 +1207,14 @@
   "customer_plug": {
     "enabled": true,
     "app_id_key": "SUPPORT_CUSTOMER_PLUG_APP_ID",
-    "app_id_source": "existing kon-jp DEVREV_PLUG_APP_ID",
+    "app_id_source": "Brand Test dedicated plug_setting/2 public integration key",
     "pages": [
       "/support/customer/",
       "/support/customer/articles"
     ],
     "launcher": "standard SDK launcher, right 20px / bottom 20px",
     "inline_panel": false,
-    "authentication": "existing AAT -> five-minute own Rev session",
+    "authentication": "existing AAT -> internal auth-tokens.create with rev_info.surface_id -> five-minute own Rev session",
     "PAT_added_or_used_for_PLuG_authentication": false,
     "session_recording_enabled": false,
     "anonymous_fallback": false,
@@ -1227,7 +1227,18 @@
     "mobile_launcher_and_fullscreen_open_verified": true,
     "article_launcher_verified": true,
     "logout_removes_launcher_and_denies_session": true,
-    "outbound_test_message_sent": false,
-    "validation_report": "docs/support-customer-plug-validation.md"
+    "outbound_test_message_sent": true,
+    "validation_report": "docs/support-customer-plug-validation.md",
+    "surface_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:plug_setting/2",
+    "brand_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:brand/1",
+    "round_trip_conversation": "CONV-219",
+    "reply_author": "OP Rev (participant of test conversation)",
+    "shared_starters_exclude_only_dedicated_plug": true,
+    "reproduction_runbook": "docs/support-brand-plug-runbook.md",
+    "cx_agent_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ai_agent/43",
+    "cx_agent_name": "Brand Test CXエージェント",
+    "cx_deployment_workflow": "don:integration:dvrv-jp-1:devo/6M2YuzjOnn:workflow/82",
+    "portal_preferred_locale": "ja-JP",
+    "portal_japanese_published": true
   }
 }
