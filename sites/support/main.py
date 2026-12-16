@@ -36,6 +36,7 @@ from .customers import CustomerTickets
 from .staff import StaffTickets, create_staff_session
 from .operators import OperatorTickets
 from .tickets import PreviewTickets, token_subject
+from .plug import customer_plug_app_id, issue_customer_plug_session
 
 ROOT = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=ROOT / "templates")
@@ -96,6 +97,15 @@ async def prevent_caching(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
+    if settings().customer_plug_enabled and request.url.path.startswith('/support/customer/'):
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+            "script-src 'self' https://plug-platform.devrev.ai; "
+            "style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self' https://*.devrev.ai wss://*.devrev.ai; "
+            "frame-src https://plug-platform.devrev.ai https://plug.devrev.ai; "
+            "img-src 'self' data: blob: https://*.devrev.ai; worker-src 'self' blob:"
+        )
     return response
 
 
@@ -346,6 +356,7 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                   operator_reply_enabled=operator_reply_enabled, operator_submission=submission,
                   customer_create_enabled=customer_create_enabled, customer_reply_enabled=customer_reply_enabled,
                   customer_create_submission=customer_create_submission, customer_reply_submission=customer_reply_submission,
+                  customer_plug_app_id=(customer_plug_app_id(cfg) if page == 'customer' and cfg.customer_plug_enabled else ''),
                   articles_enabled=cfg.articles_enabled, article_items=article_items, article_error=article_error)
 
 
@@ -357,6 +368,16 @@ def customer_page_shell(request: Request, account: OptionalAccount, workspace: s
 @app.get("/operator/", response_class=HTMLResponse)
 def operator_page_shell(request: Request, account: OptionalAccount, workspace: str = "", ticket: str = ""):
     return render_page_shell(request, account, "operator", workspace, ticket)
+
+
+@app.post('/customer/plug/session-token', dependencies=[Depends(csrf_guard)])
+def customer_plug_session(account: SignedIn):
+    cfg = settings()
+    if not cfg.production_read_only or not cfg.page_shells_enabled or not cfg.customer_plug_enabled:
+        raise HTTPException(404)
+    if account.role != 'rev' or 'customer' not in page_shells_for(cfg, account):
+        raise HTTPException(403, 'チャットを開く権限がありません。')
+    return JSONResponse({'access_token': issue_customer_plug_session(cfg, account)})
 
 
 @app.post("/operator/tickets/{ticket_id}/replies", dependencies=[Depends(csrf_guard)])

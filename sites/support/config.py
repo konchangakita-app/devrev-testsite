@@ -58,6 +58,8 @@ class SupportSettings(BaseSettings):
     article_resource_hosts: list[str] = Field(default_factory=list)
     article_body_download_hosts: list[str] = Field(default_factory=list)
     customer_ticket_reads_enabled: bool = False
+    customer_plug_enabled: bool = False
+    customer_plug_app_id: str = ""
     customer_creates_enabled: bool = False
     customer_replies_enabled: bool = False
     customer_reply_tickets: list[str] = Field(default_factory=list)

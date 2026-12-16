@@ -130,3 +130,9 @@ body.support-page-operator {
 .support-page-operator input:disabled, .support-page-operator textarea:disabled { background: #f6f0fb; }
 .support-page-operator button:disabled { background: #e5d8ef; color: #675078; }
 .support-page-operator :focus-visible { outline-color: #8a50bd; }
+
+.customer-chat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem 1rem; align-items: center; border-left: 3px solid var(--brand); }
+.customer-chat h2 { font-size: 1rem; }
+.customer-chat p { color: var(--muted); font-size: .8rem; margin-top: .35rem; }
+.customer-chat [role="status"] { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 680px) { .customer-chat { grid-template-columns: minmax(0, 1fr); } .customer-chat button { justify-self: start; } }
