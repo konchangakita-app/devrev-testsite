@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "status": "production-pages-and-articles-enabled-ticket-writes-disabled",
-  "observed_at": "2026-12-16T04:03:17.123423+00:00",
+  "status": "production-operator-reply-enabled-for-TKT-351-only",
+  "observed_at": "2026-12-16T08:18:41.981651+00:00",
   "target": {
     "devrev_org": "kon-jp",
     "devrev_tenant": "dvrv-jp-1:devo/6M2YuzjOnn",
@@ -9,9 +9,9 @@
     "vercel_project_id": "prj_KLo1g91l2NkD1u72cq287mEI38D1",
     "vercel_project_name": "devrev-testsite",
     "production_alias": "devrev-testsite.vercel.app",
-    "production_deployment_id": "dpl_J6MsoP4s2pZ2BxrkmVPekkTeXKmZ",
-    "production_commit": "d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72",
-    "github_main_commit": "d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72",
+    "production_deployment_id": "dpl_6rWxz6oumHDqWkKqYLtSZjij3F6X",
+    "production_commit": "cb5d486ea294dc87167220f8e84086a88e4b747e",
+    "github_main_commit": "cb5d486ea294dc87167220f8e84086a88e4b747e",
     "local_baseline_commit": "de4bd1d6c913b3a7da9162104d444ccda8958561",
     "previous_production_deployment_id": "dpl_2U7FvGocguh5KBG2inC84EFPFxTv"
   },
@@ -94,15 +94,17 @@
       ]
     },
     "page_workspaces_enabled": true,
-    "customer_ticket_reads_enabled": false,
-    "operator_ticket_reads_enabled": false,
+    "customer_ticket_reads_enabled": true,
+    "operator_ticket_reads_enabled": true,
     "customer_creates_enabled": false,
     "customer_replies_enabled": false,
     "customer_write_workspaces": [],
     "customer_create_part": "",
     "customer_create_owner": "",
-    "operator_replies_enabled": false,
-    "operator_reply_tickets": [],
+    "operator_replies_enabled": true,
+    "operator_reply_tickets": [
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/351"
+    ],
     "operator_workspace_access": {
       "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/KUZP2fJ5": [
         "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN"
@@ -798,9 +800,9 @@
     }
   },
   "pending_required_for_activation": [
-    "Confirm create Part/Owner, dedicated server write credential, and initial write workspaces",
-    "Select initial operator reply ticket IDs and explicit native ticket shares",
-    "Enable ticket reads and writes in phases and check own identity, persistence and out-of-scope denial",
+    "Confirm customer create Part/Owner, dedicated server write credential, and initial customer write workspaces",
+    "Enable and validate customer creation and follow-up independently",
+    "Expand operator reply tickets only with corresponding native shares and explicit allowlist updates",
     "Defer employee authentication and revocation propagation policy"
   ],
   "checks": {
@@ -819,7 +821,8 @@
     "initial_native_A_B_access_verified": true,
     "site_or_Vercel_flags_changed": true,
     "production_page_activation_complete": true,
-    "production_ticket_activation_complete": false
+    "production_ticket_activation_complete": false,
+    "production_operator_pilot_reply_complete": true
   },
   "production_base_configuration_inspection": {
     "source": "Vercel Production base settings, selected non-secret fields only",
@@ -1099,8 +1102,8 @@
     }
   },
   "production_page_deployment": {
-    "code_commit": "d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72",
-    "deployment_id": "dpl_J6MsoP4s2pZ2BxrkmVPekkTeXKmZ",
+    "code_commit": "cb5d486ea294dc87167220f8e84086a88e4b747e",
+    "deployment_id": "dpl_6rWxz6oumHDqWkKqYLtSZjij3F6X",
     "base_url": "https://devrev-testsite.vercel.app",
     "credential_store": "macOS Keychain",
     "credential_service": "devrev-testsite-support-pilot",
@@ -1135,11 +1138,35 @@
     "enabled_flags": [
       "page_shells_enabled",
       "page_workspaces_enabled",
-      "articles_enabled"
+      "articles_enabled",
+      "customer_ticket_reads_enabled",
+      "operator_ticket_reads_enabled",
+      "operator_replies_enabled"
     ],
-    "ticket_reads_enabled": false,
-    "ticket_writes_enabled": false,
+    "ticket_reads_enabled": true,
+    "ticket_writes_enabled": true,
     "staff_enabled": false,
-    "validation_report": "docs/support-kon-jp-production-validation.md"
+    "validation_report": "docs/support-kon-jp-production-validation.md",
+    "operator_reply_tickets": [
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/351"
+    ],
+    "customer_writes_enabled": false
+  },
+  "operator_reply_pilot": {
+    "ticket_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/351",
+    "display_id": "TKT-351",
+    "operator_id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/KUZP2fJ5",
+    "share_role": "Editor",
+    "timeline_entry_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/351:comment/yecpjpx4l3uhs",
+    "saved_reply_count": 1,
+    "visibility": "external",
+    "native_author_verified": true,
+    "customer_HTTP_and_browser_visible": true,
+    "duplicate_submission_single_save": true,
+    "TKT_352_353_reply_denied": true,
+    "TKT_352_353_shares": "Viewer",
+    "unrelated_SI_denied": true,
+    "customer_cannot_send_as_operator": true,
+    "validation_report": "docs/support-kon-jp-operator-reply-validation.md"
   }
 }
