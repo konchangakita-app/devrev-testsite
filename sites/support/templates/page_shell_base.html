@@ -10,7 +10,7 @@
     <h1>{% block page_heading %}{% endblock %}</h1>
     <p class="workspace-description">{% block page_description %}{% endblock %}</p>
   </div>
-  <span class="workspace-status"><span aria-hidden="true"></span>準備中</span>
+  <span class="workspace-status"><span aria-hidden="true"></span>{{ "チャット受付中" if customer_plug_app_id else "準備中" }}</span>
 </div>
 <section class="workspace-context" aria-labelledby="workspace-context-title">
   <div>
@@ -41,5 +41,16 @@
   {% endif %}
 </section>
 {% block workspace_content %}{% endblock %}
-<p class="workspace-footnote">{% if operator_reply_enabled %}選択したお問い合わせに公開回答を送信できます。{% elif customer_create_enabled or customer_reply_enabled %}選択した企業・ワークスペースにお問い合わせや追加メッセージを送信できます。{% else %}現在、画面を準備しています。お問い合わせや回答は送信されません。{% endif %}</p>
+<p class="workspace-footnote">{% if operator_reply_enabled %}選択したお問い合わせに公開回答を送信できます。{% elif customer_create_enabled or customer_reply_enabled %}選択した企業・ワークスペースにお問い合わせや追加メッセージを送信できます。{% elif customer_plug_app_id %}チャットでのお問い合わせと、既存のお問い合わせの確認ができます。{% else %}現在、画面を準備しています。お問い合わせや回答は送信されません。{% endif %}</p>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if customer_plug_app_id %}
+<div id="customer-plug" class="customer-plug-fallback" hidden
+     data-app-id="{{ customer_plug_app_id }}" data-session-url="/support/customer/plug/session-token" data-csrf="{{ csrf }}">
+  <p role="status" aria-live="polite"></p>
+  <button type="button" disabled>チャットを再接続</button>
+</div>
+<script defer src="/support/static/customer-plug.js"></script>
+{% endif %}
 {% endblock %}

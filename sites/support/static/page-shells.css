@@ -131,8 +131,6 @@ body.support-page-operator {
 .support-page-operator button:disabled { background: #e5d8ef; color: #675078; }
 .support-page-operator :focus-visible { outline-color: #8a50bd; }
 
-.customer-chat { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem 1rem; align-items: center; border-left: 3px solid var(--brand); }
-.customer-chat h2 { font-size: 1rem; }
-.customer-chat p { color: var(--muted); font-size: .8rem; margin-top: .35rem; }
-.customer-chat [role="status"] { grid-column: 1 / -1; margin: 0; }
-@media (max-width: 680px) { .customer-chat { grid-template-columns: minmax(0, 1fr); } .customer-chat button { justify-self: start; } }
+.customer-plug-fallback { position: fixed; right: 20px; bottom: 20px; z-index: 10000; max-width: min(20rem, calc(100vw - 40px)); padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; background: #fff; box-shadow: 0 8px 28px #17223424; font-size: .8rem; }
+.customer-plug-fallback[hidden] { display: none; }
+.customer-plug-fallback button { margin-top: .6rem; }

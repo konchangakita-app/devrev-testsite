@@ -19,12 +19,14 @@ async function fixture(authOK = true) {
     init: options => {
       assert.equal(options.session_token, 'own-short-token');
       assert.equal(options.enable_session_recording, false);
+      assert.equal(options.custom_launcher_selector, undefined);
+      assert.equal(options.enable_default_launcher, true);
       assert.equal(typeof options.fetchSessionToken, 'function');
       initialized = true; calls.push('init');
       queueMicrotask(() => callback?.({ type: 'ON_PLUG_WIDGET_READY' }));
     },
     onEvent: cb => { if (!initialized) throw Error('not initialized'); callback = cb; },
-    toggleWidget: open => calls.push(open ? 'open' : 'close'),
+    toggleWidget: (open, view) => { assert.equal(view, undefined); calls.push(open ? 'open' : 'close'); },
   };
   vm.runInNewContext(source, {
     window: { plugSDK, addEventListener: () => {} },
@@ -45,6 +47,7 @@ test('initializes authenticated SDK before registering callbacks; opens and shut
   const f = await fixture();
   assert.equal(f.root.dataset.ready, 'true');
   assert.equal(f.button.disabled, false);
+  assert.equal(f.root.hidden, true);
   await f.handlers.click();
   assert.deepEqual(f.calls, ['init', 'open']);
   await f.handlers.logout({ preventDefault() {} });
@@ -54,6 +57,7 @@ test('initializes authenticated SDK before registering callbacks; opens and shut
 test('failed member authentication never initializes an anonymous widget', async () => {
   const f = await fixture(false);
   assert.equal(f.root.dataset.ready, 'false');
+  assert.equal(f.root.hidden, false);
   assert.equal(f.button.disabled, false);
   assert.deepEqual(f.calls, []);
   assert.match(f.status.textContent, /もう一度/);

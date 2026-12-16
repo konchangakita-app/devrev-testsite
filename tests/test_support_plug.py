@@ -26,7 +26,8 @@ class CustomerPlugTest(unittest.TestCase):
         with self.fixture.route_client() as (client, groups, _), \
              patch('sites.support.main.issue_customer_plug_session', return_value='own-short-session') as mint:
             page = client.get('/support/customer/')
-            self.assertIn('チャットで相談', page.text)
+            self.assertIn('id="customer-plug"', page.text)
+            self.assertNotIn('チャットで相談', page.text)
             self.assertIn('/support/static/customer-plug.js', page.text)
             self.assertIn('https://plug-platform.devrev.ai', page.headers['content-security-policy'])
             csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]

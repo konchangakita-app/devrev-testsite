@@ -257,7 +257,7 @@ Revオペレーターの読み取りに加え、下記の公開回答送信を�
 
 ## カスタマー用PLuGチャット
 
-`SUPPORT_CUSTOMER_PLUG_ENABLED=true`とkon-jpの公開`SUPPORT_CUSTOMER_PLUG_APP_ID`で、お問い合わせページに「チャットで相談」を表示します。EU／SIの既存customerグループ所属と会員ログインが必要です。OP・未ログイン・別組織のapp_idは拒否します。
+`SUPPORT_CUSTOMER_PLUG_ENABLED=true`とkon-jpの公開`SUPPORT_CUSTOMER_PLUG_APP_ID`で、お問い合わせページとカスタマー向け記事ページに、JavaScriptで通常のPLuGチャットボタンを右下へ表示します。ページ内のチャット専用パネルやカスタムランチャーは設けません。EU／SIの既存customerグループ所属と会員ログインが必要です。OP・未ログイン・別組織のapp_idは拒否します。
 
 サーバーは既存AATから5分の本人Revセッションを発行します。ブラウザに渡すのは短命の本人セッションだけで、AAT／PATは渡しません。氏名・メール・所属の更新や匿名ユーザー作成のためのtraits送信は行いません。認証できない場合は匿名で初期化せず再試行を案内します。SDKのfetchSessionTokenで更新し、ログアウト時にはshutdownします。
 

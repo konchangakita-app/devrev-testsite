@@ -35,6 +35,8 @@
 
   async function initialize() {
     const current = ++generation;
+    root.hidden = true;
+    button.disabled = true;
     status.textContent = 'チャットを準備しています…';
     const token = await sessionToken();
     const plug = await sdk();
@@ -46,22 +48,22 @@
         const result = plug.init({
           app_id: root.dataset.appId, session_token: token, fetchSessionToken: sessionToken,
           locale: 'ja-JP', theme: 'light', accent_color: '#174080',
-          enable_session_recording: false, enable_default_launcher: false,
-          custom_launcher_selector: '#customer-plug-open', widget_alignment: 'right',
+          enable_session_recording: false, enable_default_launcher: true,
+          widget_alignment: 'right',
           spacing: { bottom: '20px', side: '20px' },
         });
         initialized = true;
-      plug.onEvent(event => {
-        if (current !== generation) return;
-        if (event.type === 'ON_PLUG_WIDGET_READY') {
-          clearTimeout(timer);
-          ready = true;
-          root.dataset.ready = 'true';
-          button.disabled = false;
-          status.textContent = 'チャットでお問い合わせいただけます。';
-          resolve();
-        }
-      });
+        plug.onEvent(event => {
+          if (current !== generation) return;
+          if (event.type === 'ON_PLUG_WIDGET_READY') {
+            clearTimeout(timer);
+            ready = true;
+            root.dataset.ready = 'true';
+            button.disabled = false;
+            status.textContent = 'チャットでお問い合わせいただけます。';
+            resolve();
+          }
+        });
         Promise.resolve(result).catch(error => { clearTimeout(timer); reject(error); });
       } catch (error) { clearTimeout(timer); reject(error); }
     });
@@ -72,6 +74,7 @@
     initializing = initialize().catch(() => {
       ready = false;
       root.dataset.ready = 'false';
+      root.hidden = false;
       button.disabled = false;
       status.textContent = 'チャットを開始できませんでした。もう一度お試しください。';
     }).finally(() => { initializing = null; });

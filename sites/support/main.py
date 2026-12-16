@@ -189,7 +189,10 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
          "conversation_creation_enabled": cfg.mode == "conversation-preview" or cfg.production_chat_enabled,
          "page_shells": context["page_shells"] if "page_shells" in context else page_shells_for(cfg, context.get("account")),
          "tickets_enabled": False if staff_view else cfg.tickets_enabled,
-         "ticket_local": cfg.mode == "ticket-local", **context},
+         "ticket_local": cfg.mode == "ticket-local",
+         "customer_plug_app_id": (customer_plug_app_id(cfg) if cfg.production_read_only
+             and cfg.customer_plug_enabled and context.get('shell_page') == 'customer'
+             and current and current.role == 'rev' else ''), **context},
         status_code=status_code,
     )
 
@@ -356,7 +359,6 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                   operator_reply_enabled=operator_reply_enabled, operator_submission=submission,
                   customer_create_enabled=customer_create_enabled, customer_reply_enabled=customer_reply_enabled,
                   customer_create_submission=customer_create_submission, customer_reply_submission=customer_reply_submission,
-                  customer_plug_app_id=(customer_plug_app_id(cfg) if page == 'customer' and cfg.customer_plug_enabled else ''),
                   articles_enabled=cfg.articles_enabled, article_items=article_items, article_error=article_error)
 
 

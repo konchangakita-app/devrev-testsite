@@ -5,15 +5,7 @@
 {% block workspace_content %}
 <div class="customer-workspace{% if shell_ticket %} customer-ticket-selected{% endif %}">
   <div class="workspace-primary">
-    {% if customer_plug_app_id %}
-    <section class="panel workspace-section customer-chat" id="customer-plug"
-             data-app-id="{{ customer_plug_app_id }}" data-session-url="/support/customer/plug/session-token" data-csrf="{{ csrf }}">
-      <div><h2>チャットで相談</h2><p>操作方法やお困りごとを、チャットでお問い合わせいただけます。</p></div>
-      <button id="customer-plug-open" type="button" disabled>チャットを開く</button>
-      <p role="status" aria-live="polite">チャットを準備しています…</p>
-    </section>
-    <script defer src="/support/static/customer-plug.js"></script>
-    {% endif %}
+    {% if customer_create_enabled or not customer_plug_app_id %}
     <details class="panel new-inquiry">
       <summary><span><strong>新しいお問い合わせ</strong><small>件名と内容を入力して相談する</small></span><span class="summary-plus" aria-hidden="true">＋</span></summary>
       {% if customer_create_enabled %}
@@ -37,6 +29,7 @@
       </div>
       {% endif %}
     </details>
+    {% endif %}
     <section class="panel workspace-section" aria-labelledby="inquiries-title">
       <div class="section-heading"><div><h2 id="inquiries-title">お問い合わせ一覧</h2><p>ご自身が送信したお問い合わせを確認できます。</p></div><span class="item-count">{{ shell_tickets|length }}件</span></div>
       {% if shell_tickets %}
