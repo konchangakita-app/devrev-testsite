@@ -8,6 +8,7 @@
   let ready = false;
   let initializing = null;
   let generation = 0;
+  let initialized = false;
 
   async function sessionToken() {
     const response = await fetch(root.dataset.sessionUrl, {
@@ -37,10 +38,19 @@
     status.textContent = 'チャットを準備しています…';
     const token = await sessionToken();
     const plug = await sdk();
-    await plug.shutdown();
+    if (initialized) await stop();
     if (current !== generation) return;
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Chat readiness timed out')), 20000);
+      try {
+        const result = plug.init({
+          app_id: root.dataset.appId, session_token: token, fetchSessionToken: sessionToken,
+          locale: 'ja-JP', theme: 'light', accent_color: '#174080',
+          enable_session_recording: false, enable_default_launcher: false,
+          custom_launcher_selector: '#customer-plug-open', widget_alignment: 'right',
+          spacing: { bottom: '20px', side: '20px' },
+        });
+        initialized = true;
       plug.onEvent(event => {
         if (current !== generation) return;
         if (event.type === 'ON_PLUG_WIDGET_READY') {
@@ -52,14 +62,7 @@
           resolve();
         }
       });
-      try {
-        Promise.resolve(plug.init({
-          app_id: root.dataset.appId, session_token: token, fetchSessionToken: sessionToken,
-          locale: 'ja-JP', theme: 'light', accent_color: '#174080',
-          enable_session_recording: false, enable_default_launcher: false,
-          custom_launcher_selector: '#customer-plug-open', widget_alignment: 'right',
-          spacing: { bottom: '20px', side: '20px' },
-        })).catch(error => { clearTimeout(timer); reject(error); });
+        Promise.resolve(result).catch(error => { clearTimeout(timer); reject(error); });
       } catch (error) { clearTimeout(timer); reject(error); }
     });
   }
@@ -79,13 +82,19 @@
     if (!ready) await start();
     if (ready) window.plugSDK.toggleWidget(true);
   });
+  async function stop() {
+    if (!initialized) return;
+    try { await window.plugSDK?.shutdown(); } catch {}
+    initialized = false;
+  }
+
   const logout = document.querySelector('form[action="/support/logout"]');
   logout?.addEventListener('submit', async event => {
     event.preventDefault();
     ++generation;
-    try { await window.plugSDK?.shutdown(); } finally { logout.submit(); }
+    try { await stop(); } finally { logout.submit(); }
   });
-  window.addEventListener('pagehide', () => { ++generation; window.plugSDK?.shutdown(); });
+  window.addEventListener('pagehide', () => { ++generation; stop(); });
   window.addEventListener('pageshow', event => { if (event.persisted) { ready = false; start(); } });
   start();
 })();
