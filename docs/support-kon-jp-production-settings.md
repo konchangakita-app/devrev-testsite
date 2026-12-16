@@ -1,8 +1,8 @@
 # kon-jp 本番用設定一覧
 
-調査日: 2026-12-16（JST）。状態: **設定台帳・追加差分案を作成済み。未適用・未デプロイ。**
+調査日: 2026-12-16（JST）。状態: **専用Revグループ・初期3ユーザー・合成A/B記事をDevRevへ設定済み。Webサイト側は未適用・未デプロイ。**
 
-[機械照合用JSON](config/support-kon-jp-production.json)に、確認したID・候補・未設定項目と、全機能無効の追加設定案を保存した。このJSONは台帳であり、アプリが自動で読む設定ファイルではない。proposed_settingsだけでも、そのまま本番へ一括投入しない。既存のアカウント・資格情報を上書きする完全な環境設定ではない。
+[機械照合用JSON](config/support-kon-jp-production.json)に、確認したID・候補・未設定項目と、全機能無効の追加設定案を保存した。[初期設定と実API検証結果](support-kon-jp-initial-provisioning.md)も参照。このJSONは台帳であり、アプリが自動で読む設定ファイルではない。proposed_settingsだけでも、そのまま本番へ一括投入しない。既存のアカウント・資格情報を上書きする完全な環境設定ではない。
 
 ## 対象と反映状況
 
@@ -25,68 +25,58 @@ VercelのプロジェクトID・稼働デプロイ・GitHub連携先をAPIで照
 
 ## 1. 業務・記事グループ
 
-既存26グループを全ページ取得し、直接所属も確認した。計画した下記5グループは、同名のものが存在しない。IDを推測して設定せず、新規作成後の実DONを登録する。
+棚卸し時の既存26グループに、ユーザー許可後に下記5件を追加した。現在は31件。全5件をstatic／rev_userとして作成・読み返し確認済み。
 
-| 作成予定名 | 種別 | 直接所属させる対象 | 使用先 | 現状 |
-| --- | --- | --- | --- | --- |
-| REV_EndUsers | static / rev_user | エンドユーザー | PAGE_GROUPS.customer | 未作成 |
-| REV_Partners | static / rev_user | 代理問い合わせを行うSIer | PAGE_GROUPS.customer | 未作成 |
-| REV_Operators | static / rev_user | 委託回答者 | PAGE_GROUPS.operator | 未作成 |
-| REV_KB_A_Readers | static / rev_user | 上記3役割の対象者 | ARTICLE_GROUPS.A、記事AのVisible to | 未作成 |
-| REV_KB_B_Readers | static / rev_user | 委託回答者 | ARTICLE_GROUPS.B、記事BのVisible to | 未作成 |
+| グループ名 | ID末尾 | 直接所属 | 使用先 |
+| --- | --- | --- | --- |
+| REV_EndUsers | group/24 | eu | PAGE_GROUPS.customer |
+| REV_Partners | group/25 | si | PAGE_GROUPS.customer |
+| REV_Operators | group/26 | op | PAGE_GROUPS.operator |
+| REV_KB_A_Readers | group/27 | eu・si・op | ARTICLE_GROUPS.A、記事AのVisible to |
+| REV_KB_B_Readers | group/28 | op | ARTICLE_GROUPS.B、記事BのVisible to |
 
-業務グループと記事閲覧グループには、それぞれ本人を直接所属させる。入れ子の継承を前提にしない。Revの所属追加ではmember_rev_orgを明示し、対象Workspaceとの対応を確認する。
+完全なDONはJSONに登録済み。業務と記事の両グループへ本人を直接所属させ、全7件のmember_rev_orgを初期確認Workspaceに限定した。グループの入れ子は使っていない。
 
-既存のCustomers（group/default1、207人）、Verified Customers（group/default10、113人）、Customer Admins（group/default7、3人）は、新ページの業務グループに自動採用しない。既存Group A（group/5、8人）も、名称だけで記事A用と判断しない。全員へのページ許可、SIerへのCustomer Admin付与は行わない。
+既存のCustomers、Verified Customers、Customer Admins、Group Aは業務グループへ自動採用していない。初期3ユーザーにCustomer Adminを付与していない。
 
 ## 2. ユーザー・支援先・委託範囲
 
-既存Revは207件、Devは13件。既存の検証用メールアドレスに完全一致するRevを1件解決し、次のIDと所属を確認した。メール・氏名・パスワードは台帳へ転記していない。
+ユーザー指定の+別名eu／si／opを、完全一致のメール検索後にRevとして新規作成した。Revは棚卸し時207件から210件になった。アドレス全文・氏名・パスワードは台帳へ転記していない。
 
-- 既存テストRev: `don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/1EqomwJXy`
-- 本番での業務役割: **未指定**。エンドユーザー・SIer・オペレーターのいずれにも今回自動割り当てしていない。
-- サイト会員／SUPPORT_PRODUCTION_ACCOUNTSとの対応: **未照合**。Productionのキー登録は確認できたが、選択した設定値の取得応答にvalueが含まれず、内容を確認できなかった。会員DBも今回照合していない。
+| 指定別名 | 役割 | Rev ID末尾 | 初期Workspace | 記事 |
+| --- | --- | --- | --- | --- |
+| eu | エンドユーザー | revu/30u23epL | REV-1Fsq9ZcVN | A |
+| si | 代理問い合わせSIer | revu/1BPGtGqs | REV-1Fsq9ZcVN | A |
+| op | 委託オペレーター | revu/KUZP2fJ5 | REV-1Fsq9ZcVN | A・B |
 
-| 所属Workspace | Account末尾 | 本人起票の顧客公開チケット | セッション参照値 |
-| --- | --- | --- | --- |
-| REV-1Fsq9ZcVN | account/1Byv5fhJY | 8件 | 確認済み |
-| REV-1FQFk5l7S | account/1Byv5fhJY | 15件 | 確認済み |
-| REV-zk6GWFax | account/1Byv5fhJY | 1件 | 確認済み |
-| REV-LGnVSX69 | account/Zjcd05jR | 1件 | 確認済み |
+既存の検証対象Workspace（親Account account/1Byv5fhJY）に関連付け、本人セッションと閲覧を確認した。初期OPの委託範囲案はこの1件だけで、他のWorkspaceは自動登録していない。
 
-完全なDONと本人起票チケット25件のIDはJSONに記載。これらは存在・所属の確認であり、支援契約や委託回答権限の承認ではない。オペレーターの回答対象には未登録。
+**サイト会員／SUPPORT_PRODUCTION_ACCOUNTSとの対応は未登録・未照合。** Productionの既存キーは保全対象。選択した設定値の取得応答にvalueが含まれず、その内容は確認できなかった。今回作成したのはDevRevのRevユーザーであり、サイトのログインアカウントではない。
 
-組織全体の29 Workspace・26 Accountについて、既存のworkspace.external_refとaccount.external_refsからworkspace_session_contextを解決できた。参照値の文字列自体は記録しない。全29件のID・親Account対応・準備状態はJSONに記載した。
+参考として、従来テストRev revu/1EqomwJXyの既存4 Workspace・本人起票の顧客公開チケット25件はJSONに残した。この従来Revには今回の初期役割を付与せず、回答対象にも自動登録していない。
 
-次に確定する対応は、各利用者のサイト会員とRev DON、エンドユーザー／SIer／オペレーターの役割、SIerの支援先Workspace、オペレーターの委託Workspace。オペレーターの候補は本人の既存所属とOPERATOR_WORKSPACE_ACCESSの積集合とし、全所属先を自動で委託範囲にしない。
+組織全体の29 Workspace・26 Accountは、既存のexternal_ref／external_refsからworkspace_session_contextを解決できた。参照文字列自体は記録しない。完全なID・親Account対応・準備状態はJSONを参照。SIerの追加支援先や本運用の委託先は、初期1件とは分けて確定する。
 
 ## 3. 記事A/B
 
-記事38件のID・公開状態・区分・共有先・本文形式を読み取り、区分ラベルの大小文字を正規化した。
+既存記事の共有先を変更しない専用テスト記事の作成をユーザーが指定したため、下記2件を追加した。
 
-| 状態／区分 | 件数 | 初回の扱い |
-| --- | --- | --- |
-| published / external | 24 | A/B分類の候補。まだカタログ登録しない |
-| published / internal | 11 | Rev向けカタログから除外 |
-| draft / external | 2 | 除外 |
-| archived / external | 1 | 除外 |
+| 区分 | 記事 | 本文 | 共有先 |
+| --- | --- | --- | --- |
+| A | ART-151（article/151） | artifact/1738、合成devrev/rt | REV_KB_A_Readersだけ、Viewer |
+| B | ART-152（article/152） | artifact/1739、合成devrev/rt | REV_KB_B_Readersだけ、Viewer |
 
-公開Externalの24件はJSONに全IDを記載した。14件は識別できるRevグループ共有あり、10件は今回の公開メタデータではRevグループ共有を識別できなかった。後者をRevから必ず取得不能とは判断しない。6件にはmemberを識別できない共有要素があり、採用する場合は本人APIと共有設定の追加照合が必要。
+公開versionを固定しPublished、notify=false。ARTICLE_CATALOGはこの2件だけを選択済み。実APIでeu・siはAのみ、opはA/Bの本文表示と検索に成功し、eu・siのB記事／本文、3人の内部ART-148を拒否できた。[検証結果](support-kon-jp-initial-provisioning.md)を参照。
 
-| 既存の公開先 | 記事例 | 判断 |
-| --- | --- | --- |
-| Customersを含む | ART-150、ART-13、ART-11、ART-9、ART-1 | 既存の広い公開先。業務上の記事Aへの分類は未確定 |
-| Verified Customersを含む | ART-38 | 同上 |
-| Group A（group/5） | ART-144 | グループ名と今回の記事Aは同一視しない |
-| その他の既存Revグループ | ART-64、63、62、61、60、59、10 | 既存用途を確認してから分類 |
+記事数は38件から40件になった。新規2件を含めてpublished/externalが26件、published/internalが11件、draft/externalが2件、archived/externalが1件。既存38件の公開状態・区分・共有先は不変と照合した。
 
-A/Bの分類と採用記事IDが確定してから、ARTICLE_CATALOGとARTICLE_GROUPSを埋める。Bの記事には広いCustomers／Verified Customers等への共有を残さず、B閲覧グループを指定する。既存の標準ポータルにも関係するため、既存共有への変更差分を確認する。
+既存の公開External24件は、移行・追加採用候補として保留する。14件には識別できるRevグループ共有があり、10件は今回の公開メタデータでRevグループを識別できず、6件にはmemberを識別できない共有要素があった。既存記事を今回のA/Bへ自動分類していない。ART-10等のPDFは現在の本文変換対象外。
 
-本文取得ホストは、ART-144の許可された管理メタデータから次を確認した。
+本文取得ホストは既存記事と新規2件の本人取得で確認した。
 
 `devrev-artifacts-prod-apnortheast1.s3-accelerate.dualstack.amazonaws.com`
 
-published_versionも存在した。今回は本文をダウンロードしておらず、kon-jpの新しいA/B公開先を使ったRev本人取得の確認ではない。本文形式は初回に対応済みのdevrev/rt・text/plain等を選ぶ。例としてART-10はPDFのため、現在の本文変換には対応しない。
+内部記事は初回カタログから除外し、社員認証も後続検討のまま有効化しない。
 
 ## 4. 起票・回答の設定
 
@@ -102,7 +92,7 @@ published_versionも存在した。今回は本文をダウンロードしてお
 
 Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織と照合した。既存TKT-347のReported byは上記テストRevではないので、本人チケットの正例やそのままの初期回答対象には使わない。Part／Ownerも、既存チケットで使われているだけで新規起票の既定値として承認されたとは扱わない。
 
-記事共有の既存データにはrole/default132がある。記事・チケットの共有ロールをroles.listで追加確認した要求は400となったため、Viewer／Editorの本番用ロール名・ID対応は未確定として記録した。ロールIDをテスト組織からコピーしない。チケット共有の作成時に対象組織のロールを確認する。
+今回、roles.listをtarget指定のみで再確認し、記事Viewerはrole/default132、チケットEditorはrole/default415とkon-jp上で照合できた。前回のprincipalを含む要求の400は解消。新A/B記事は確認したViewerを使用し、チケット共有はまだ変更していない。
 
 初期の回答対象は、選んだチケットへのDevRev側の共有と、サイトの回答allowlistの両方を設定する。新しい起票が自動で回答対象に追加される実装ではない。初期運用では共有とallowlistの追加を管理側で行う。Reported by・Ownerをオペレーターへ変更してアクセスを付与しない。
 
@@ -113,12 +103,12 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 | 環境変数 | 台帳の初期値 | 有効化に必要な対応 |
 | --- | --- | --- |
 | SUPPORT_PAGE_SHELLS_ENABLED | false | グループ・会員対応後にtrue |
-| SUPPORT_PAGE_GROUPS | customer/operatorとも空配列 | 作成した業務グループDONを登録 |
+| SUPPORT_PAGE_GROUPS | customerにgroup/24・25、operatorにgroup/26の実DON | 登録案を照合済み、環境への反映は未実施 |
 | SUPPORT_PAGE_SHELL_ACCESS | 空 | 個人指定への代替許可を使わない |
 | SUPPORT_PAGE_WORKSPACES_ENABLED | false | 対象Workspace照合後にtrue |
 | SUPPORT_CUSTOMER_TICKET_READS_ENABLED | false | 問い合わせ側の本人読み取り確認後にtrue |
 | SUPPORT_OPERATOR_TICKET_READS_ENABLED | false | 委託範囲・共有確認後にtrue |
-| SUPPORT_OPERATOR_WORKSPACE_ACCESS | 空 | 本人Rev DON→承認済みWorkspace DON配列 |
+| SUPPORT_OPERATOR_WORKSPACE_ACCESS | 初期opのDON→REV-1Fsq9ZcVNの実DON | この1件のみ、サイト反映は未実施 |
 | SUPPORT_CUSTOMER_CREATES_ENABLED | false | 起票先・Part・Owner・資格情報の確認後にtrue |
 | SUPPORT_CUSTOMER_REPLIES_ENABLED | false | 対象Workspace・本人返信確認後にtrue |
 | SUPPORT_CUSTOMER_WRITE_WORKSPACES | 空配列 | 承認済み起票／追加返信先DON |
@@ -128,8 +118,8 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 | SUPPORT_OPERATOR_REPLIES_ENABLED | false | 本人名義の回答と再送確認後にtrue |
 | SUPPORT_OPERATOR_REPLY_TICKETS | 空配列 | 共有済みの初期回答対象チケットDON |
 | SUPPORT_ARTICLES_ENABLED | false | A/Bの公開先と本人取得確認後にtrue |
-| SUPPORT_ARTICLE_CATALOG | 空 | 承認した記事DON→A/B |
-| SUPPORT_ARTICLE_GROUPS | A/B/internalとも空配列 | A/Bの閲覧グループDON、internalは初回空 |
+| SUPPORT_ARTICLE_CATALOG | article/151→A、article/152→Bの実DON | 本人取得確認済み、サイト反映は未実施 |
+| SUPPORT_ARTICLE_GROUPS | Aにgroup/27、Bにgroup/28の実DON、internalは空 | 直接所属と公開先を照合済み |
 | SUPPORT_ARTICLE_BODY_DOWNLOAD_HOSTS | 上記の確認済みホスト1件 | 本人での本文確認後に利用 |
 | SUPPORT_ARTICLE_RESOURCE_HOSTS | 空配列 | 元記事リンクを許可する場合だけ別途指定 |
 | SUPPORT_STAFF_ENABLED | false | 社員認証は後続検討 |
@@ -146,25 +136,25 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 
 - dev-orgs.getの組織DONとslugがkon-jpに一致。
 - Vercelプロジェクト・本番エイリアスのデプロイ・GitHubリポジトリを照合。GitHub mainも別途ls-remoteで確認。
-- グループ・記事IDの重複なし。台帳内の全DONがkon-jpで、テスト組織DONの混入なし。
+- グループ・記事IDの重複なし。台帳内の全DONがkon-jpで、テスト組織DONの混入なし。新5グループ・3ユーザー・7件の所属・2記事を別の読み取り処理で再確認。
 - 全29 Workspaceで既存参照値から認証用contextを解決できた。
 - 既存テストRevの本人起票・顧客公開・所属Workspaceの条件で25件を照合。
 - 起票先の参考Partが存在し、参考Ownerがactive。
 - proposed_settingsを既存のSupportSettingsモデルで検証でき、追加機能フラグはすべてfalse。
-- 台帳にトークン・メール・パスワード・本文・署名URLを含めていない。
+- 台帳にトークン・メール全文・パスワード・実顧客本文・署名URLを含めていない。初期記事は合成データのみ。
 
-**構造・存在確認は完了したが、ready_for_activationはfalse。** 未作成のグループ、役割・会員対応、支援／委託範囲、記事A/Bの分類、起票先と資格情報、回答対象が残っている。
+**初期のネイティブ設定とA/B実閲覧は確認済みだが、ready_for_activationはfalse。** サイト会員・ログイン設定、環境変数の反映、起票先と資格情報、チケット共有・回答対象が残っている。
 
-アプリコードの変更はないため、今回は設定スキーマと実APIの読み取り照合で確認した。前回のアプリ回帰テスト106件成功は維持するが、この台帳の確認を本番受け入れテストの完了とは扱わない。
+アプリコードの変更はないため、今回は設定スキーマと実APIで作成後の状態・本人閲覧を確認した。前回のアプリ回帰テスト106件成功は維持するが、この台帳の確認を本番受け入れテストの完了とは扱わない。
 
 ## 7. 次の設定・公開順序
 
-1. 本番のエンドユーザー／SIer／Revオペレーターの役割、サイト会員対応、支援先・委託先を台帳へ埋める。
-2. 専用Revグループ5個を作成し、実DONと直接所属を確認する。
-3. 初期A/B記事・Part／Owner・起票先・回答対象を確定し、記事公開先とチケット共有の変更差分を用意する。
-4. 秘密情報ストアへ起票用資格情報を用意し、既存Rev AAT／ディレクトリ資格情報の主体・組織・期限を照合する。
+1. 初期eu／si／opのサイト会員とSUPPORT_PRODUCTION_ACCOUNTSの対応を整備し、既存ユーザーを保全する。
+2. 台帳の実DONを追加環境設定へ反映する準備を行う。機能フラグはfalseを維持する。
+3. 起票Part／Owner・専用書き込み資格情報・起票対象Workspace・初期回答チケットと共有を確定する。
+4. 既存Rev AAT／ディレクトリ資格情報の主体・組織・期限を照合する。APIセルフチェックは既存サービス主体117の新しい短命AATを使ったもので、Production設定値の更新・照合完了とは区別する。
 5. レビューしたコードをプッシュ・デプロイする。追加フラグはfalseのまま、既存supportとログインの回帰を確認する。
-6. 限定対象で問い合わせ・回答・記事の読み取りを順に有効化し、範囲外の拒否を実画面で確認する。
+6. 問い合わせ・回答・記事の読み取りを限定対象で順に有効化し、実ログインと範囲外拒否を実画面で確認する。
 7. 起票・追加返信・公開回答を順に有効化し、本人・対象・1件だけの保存を確認する。
 
 切り戻しは新ページ・記事・各書き込みフラグをfalseへ戻す設定差分を用意し、デプロイ後の反映を確認する。既存アカウントや資格情報を空で上書きしない。Dev認証と解除反映時間の検討は、この設定準備と分けて継続する。

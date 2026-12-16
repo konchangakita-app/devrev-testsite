@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "status": "draft-not-applied",
-  "observed_at": "2026-12-16T01:12:11.011243+00:00",
+  "status": "native-groups-members-articles-provisioned-site-disabled",
+  "observed_at": "2026-12-16T03:16:52.218205+00:00",
   "target": {
     "devrev_org": "kon-jp",
     "devrev_tenant": "dvrv-jp-1:devo/6M2YuzjOnn",
@@ -27,36 +27,41 @@
       "name": "REV_EndUsers",
       "member_type": "rev_user",
       "type": "static",
-      "id": null,
-      "status": "not_created"
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/24",
+      "status": "created-verified",
+      "member_count": 1
     },
     {
       "name": "REV_Partners",
       "member_type": "rev_user",
       "type": "static",
-      "id": null,
-      "status": "not_created"
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/25",
+      "status": "created-verified",
+      "member_count": 1
     },
     {
       "name": "REV_Operators",
       "member_type": "rev_user",
       "type": "static",
-      "id": null,
-      "status": "not_created"
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/26",
+      "status": "created-verified",
+      "member_count": 1
     },
     {
       "name": "REV_KB_A_Readers",
       "member_type": "rev_user",
       "type": "static",
-      "id": null,
-      "status": "not_created"
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/27",
+      "status": "created-verified",
+      "member_count": 3
     },
     {
       "name": "REV_KB_B_Readers",
       "member_type": "rev_user",
       "type": "static",
-      "id": null,
-      "status": "not_created"
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/28",
+      "status": "created-verified",
+      "member_count": 1
     }
   ],
   "role_mapping_plan": {
@@ -79,8 +84,13 @@
     "page_shells_enabled": false,
     "page_shell_access": {},
     "page_groups": {
-      "customer": [],
-      "operator": []
+      "customer": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/24",
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/25"
+      ],
+      "operator": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/26"
+      ]
     },
     "page_workspaces_enabled": false,
     "customer_ticket_reads_enabled": false,
@@ -92,12 +102,23 @@
     "customer_create_owner": "",
     "operator_replies_enabled": false,
     "operator_reply_tickets": [],
-    "operator_workspace_access": {},
+    "operator_workspace_access": {
+      "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/KUZP2fJ5": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN"
+      ]
+    },
     "articles_enabled": false,
-    "article_catalog": {},
+    "article_catalog": {
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/151": "A",
+      "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/152": "B"
+    },
     "article_groups": {
-      "A": [],
-      "B": [],
+      "A": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/27"
+      ],
+      "B": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/28"
+      ],
       "internal": []
     },
     "article_resource_hosts": [],
@@ -210,7 +231,8 @@
       "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/197",
       "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/195",
       "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/189"
-    ]
+    ],
+    "initial_pilot_member": false
   },
   "available_workspaces": [
     {
@@ -707,6 +729,36 @@
       "artifact_types": [],
       "known_rev_share_groups": [],
       "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/151",
+      "display_id": "ART-151",
+      "classification": "A",
+      "status": "selected-for-initial-pilot",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/27"
+      ],
+      "unresolved_share_member": false
+    },
+    {
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/152",
+      "display_id": "ART-152",
+      "classification": "B",
+      "status": "selected-for-initial-pilot",
+      "scope": "external",
+      "article_status": "published",
+      "artifact_types": [
+        "devrev/rt"
+      ],
+      "known_rev_share_groups": [
+        "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/28"
+      ],
+      "unresolved_share_member": false
     }
   ],
   "create_routing_reference": {
@@ -728,25 +780,29 @@
   },
   "sharing_role_lookup": {
     "article": {
-      "status": 400,
+      "status": 200,
+      "verified": true,
       "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:role/default132",
-      "verified": false
+      "name": "Viewer",
+      "target": "article",
+      "principal": null
     },
     "ticket": {
-      "status": 400,
+      "status": 200,
+      "verified": true,
       "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:role/default415",
-      "verified": false
+      "name": "Editor",
+      "target": "ticket",
+      "principal": null
     }
   },
   "pending_required_for_activation": [
-    "Create and verify the five dedicated static Rev groups",
-    "Confirm end-user / SIer / operator identities and existing site account bindings",
-    "Select supported customer workspaces and explicitly delegated operator workspaces",
-    "Select article A/B IDs and corresponding native Visible to groups",
-    "Confirm create Part/Owner and dedicated server write credential",
-    "Select operator reply ticket IDs and native ticket shares",
-    "Verify existing production credential identities/expiry without exporting values",
-    "Push and deploy reviewed implementation with feature flags disabled, then enable in phases"
+    "Bind the three pilot identities to existing site membership records / configured accounts without overwriting existing users",
+    "Register reviewed page/article configuration in the production environment with all new feature flags disabled",
+    "Confirm create Part/Owner, dedicated server write credential, and initial write workspaces",
+    "Select initial operator reply ticket IDs and explicit native ticket shares",
+    "Verify the configured production credential values/expiry; the access test used a fresh five-minute AAT for existing service 117",
+    "Push and deploy reviewed implementation, check real site login, then enable features in phases"
   ],
   "checks": {
     "unique_group_ids": true,
@@ -758,8 +814,11 @@
     "all_new_flags_disabled": true,
     "no_Dev_personal_tokens_in_proposal": true,
     "no_secret_values_exported": true,
-    "external_writes_performed": false,
-    "ready_for_activation": false
+    "external_writes_performed": true,
+    "ready_for_activation": false,
+    "expected_native_changes": "five groups, three Rev users, seven scoped memberships, two synthetic articles and body artifacts",
+    "initial_native_A_B_access_verified": true,
+    "site_or_Vercel_flags_changed": false
   },
   "production_base_configuration_inspection": {
     "source": "Vercel Production base settings, selected non-secret fields only",
@@ -778,5 +837,262 @@
       }
     },
     "account_bindings_verified": false
+  },
+  "inventory_observed_at": "2026-12-16T01:12:11.011243+00:00",
+  "initial_members": [
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/30u23epL",
+      "alias": "eu",
+      "role": "end_user",
+      "origin": "created",
+      "groups": [
+        "REV_EndUsers",
+        "REV_KB_A_Readers"
+      ],
+      "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
+      "site_account_mapping_verified": false
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/1BPGtGqs",
+      "alias": "si",
+      "role": "SIer",
+      "origin": "created",
+      "groups": [
+        "REV_Partners",
+        "REV_KB_A_Readers"
+      ],
+      "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
+      "site_account_mapping_verified": false
+    },
+    {
+      "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/KUZP2fJ5",
+      "alias": "op",
+      "role": "operator",
+      "origin": "created",
+      "groups": [
+        "REV_Operators",
+        "REV_KB_A_Readers",
+        "REV_KB_B_Readers"
+      ],
+      "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
+      "site_account_mapping_verified": false
+    }
+  ],
+  "initial_article_assignments": [
+    {
+      "category": "A",
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/151",
+      "display_id": "ART-151",
+      "group": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/27",
+      "title": "【初期確認】記事A：お問い合わせの準備",
+      "status": "published",
+      "scope": "external",
+      "artifact_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:artifact/1738",
+      "published_version": "IhPvBGZETU_gL1sHgSf86zp8yYIKQC1X"
+    },
+    {
+      "category": "B",
+      "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/152",
+      "display_id": "ART-152",
+      "group": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/28",
+      "title": "【初期確認】記事B：オペレーター対応",
+      "status": "published",
+      "scope": "external",
+      "artifact_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:artifact/1739",
+      "published_version": "gvq83wApxYzoGxxOE8nW1pQoSwh_BY7j"
+    }
+  ],
+  "provisioning_verification": {
+    "group_creation": {
+      "verified_at": "2026-12-16T03:08:35.504850+00:00",
+      "scope": "at empty-group creation, before adding initial members",
+      "checks": {
+        "five_unique_static_rev_groups": true,
+        "all_new_memberships_empty": true,
+        "existing_groups_and_member_counts_unchanged": true,
+        "article_publication_and_shares_unchanged": true,
+        "site_or_Vercel_settings_changed": false
+      }
+    },
+    "initial_members": {
+      "three_distinct_Rev_identities": true,
+      "exact_role_and_article_groups": true,
+      "seven_workspace_scoped_memberships": true,
+      "no_Customer_Admin_added": true,
+      "site_accounts_created": false,
+      "site_or_Vercel_flags_changed": false
+    },
+    "initial_articles": {
+      "two_dedicated_articles_created": true,
+      "native_A_B_groups_only": true,
+      "synthetic_published_rich_text": true,
+      "existing_articles_unchanged": true,
+      "notify_false": true,
+      "site_or_Vercel_flags_changed": false
+    },
+    "Rev_API_access": {
+      "passed": true,
+      "results": [
+        {
+          "check": "native-identity-and-page-role",
+          "alias": "eu",
+          "page": "customer",
+          "verified": true
+        },
+        {
+          "check": "native-article",
+          "alias": "eu",
+          "category": "A",
+          "expected": 200,
+          "actual": 200
+        },
+        {
+          "check": "native-article",
+          "alias": "eu",
+          "category": "B",
+          "expected": 403,
+          "actual": 403
+        },
+        {
+          "check": "native-B-body-metadata",
+          "alias": "eu",
+          "expected": 403,
+          "actual": 403
+        },
+        {
+          "check": "listing-detail-body-search-and-internal-denial",
+          "alias": "eu",
+          "categories": [
+            "A"
+          ],
+          "passed": true,
+          "internal_native_status": 403
+        },
+        {
+          "check": "native-identity-and-page-role",
+          "alias": "si",
+          "page": "customer",
+          "verified": true
+        },
+        {
+          "check": "native-article",
+          "alias": "si",
+          "category": "A",
+          "expected": 200,
+          "actual": 200
+        },
+        {
+          "check": "native-article",
+          "alias": "si",
+          "category": "B",
+          "expected": 403,
+          "actual": 403
+        },
+        {
+          "check": "native-B-body-metadata",
+          "alias": "si",
+          "expected": 403,
+          "actual": 403
+        },
+        {
+          "check": "listing-detail-body-search-and-internal-denial",
+          "alias": "si",
+          "categories": [
+            "A"
+          ],
+          "passed": true,
+          "internal_native_status": 403
+        },
+        {
+          "check": "native-identity-and-page-role",
+          "alias": "op",
+          "page": "operator",
+          "verified": true
+        },
+        {
+          "check": "native-article",
+          "alias": "op",
+          "category": "A",
+          "expected": 200,
+          "actual": 200
+        },
+        {
+          "check": "native-article",
+          "alias": "op",
+          "category": "B",
+          "expected": 200,
+          "actual": 200
+        },
+        {
+          "check": "listing-detail-body-search-and-internal-denial",
+          "alias": "op",
+          "categories": [
+            "A",
+            "B"
+          ],
+          "passed": true,
+          "internal_native_status": 403
+        },
+        {
+          "check": "completed",
+          "passed": true,
+          "site_login_tested": false
+        }
+      ],
+      "site_login_tested": false,
+      "authentication": "five-minute AAT for existing service 117 and own Rev sessions"
+    },
+    "final_independent_readback": {
+      "org": "kon-jp",
+      "verified_at": "2026-12-16T03:17:48.682931+00:00",
+      "groups": {
+        "REV_EndUsers": {
+          "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/24",
+          "members": 1,
+          "verified": true
+        },
+        "REV_Partners": {
+          "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/25",
+          "members": 1,
+          "verified": true
+        },
+        "REV_Operators": {
+          "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/26",
+          "members": 1,
+          "verified": true
+        },
+        "REV_KB_A_Readers": {
+          "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/27",
+          "members": 3,
+          "verified": true
+        },
+        "REV_KB_B_Readers": {
+          "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/28",
+          "members": 1,
+          "verified": true
+        }
+      },
+      "articles": {
+        "A": {
+          "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/151",
+          "display_id": "ART-151",
+          "only_expected_group": true,
+          "published_version_matches": true
+        },
+        "B": {
+          "id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/152",
+          "display_id": "ART-152",
+          "only_expected_group": true,
+          "published_version_matches": true
+        }
+      },
+      "counts": {
+        "groups": 31,
+        "rev_users": 210,
+        "articles": 40
+      },
+      "no_Customer_Admin_grant": true,
+      "passed": true
+    }
   }
 }
