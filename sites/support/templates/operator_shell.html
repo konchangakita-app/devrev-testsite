@@ -26,6 +26,7 @@
       {% if shell_ticket %}
       <p class="ticket-id">{{ shell_ticket.id }} · {{ shell_ticket.status }}</p>
       <h3>{{ shell_ticket.title }}</h3><p class="message-body">{{ shell_ticket.description }}</p>
+      {% with ticket=shell_ticket %}{% include "ticket_attributes.html" %}{% endwith %}
       <h3>公開返信</h3>
       <ol class="history">{% for reply in shell_replies %}<li><strong>{{ reply.author }}</strong>{% if reply.posted_at %}<span> · {{ reply.posted_at }}</span>{% endif %}<p class="message-body">{{ reply.body }}</p></li>{% else %}<li>返信はまだありません。</li>{% endfor %}</ol>
       {% else %}

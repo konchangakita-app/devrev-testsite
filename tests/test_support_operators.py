@@ -115,6 +115,20 @@ class OperatorTicketTest(unittest.TestCase):
         writes = [r.url.path for r in self.calls if r.method == 'POST']
         self.assertTrue(all(p in {'/auth-tokens.create', '/internal/works.list', '/internal/timeline-entries.list'} for p in writes))
 
+    def test_attributes_use_only_the_authorized_rev_response(self):
+        self.work['admin_only'] = 'ADMIN_METADATA_MUST_NOT_BE_DISPLAYED'
+        self.visible_work = {key: value for key, value in self.work.items() if key != 'admin_only'}
+        self.visible_work['custom_fields'] = {'tnt__request_type': '設定確認', 'nested': [0, False]}
+        self.visible_work['future_attribute'] = None
+        reader = self.reader()
+        ticket, _ = reader.detail('TKT-1')
+        fields = {field.key: field.value for field in ticket.attributes}
+        self.assertEqual(set(fields), set(self.visible_work))
+        self.assertNotIn('ADMIN_METADATA_MUST_NOT_BE_DISPLAYED', str(ticket.attributes))
+        self.assertEqual(json.loads(fields['custom_fields']), self.visible_work['custom_fields'])
+        self.assertEqual(fields['future_attribute'], 'null')
+        self.assertEqual(reader.listing()[0].attributes, ())
+
     def test_group_share_requires_workspace_specific_membership(self):
         self.work['shared_with'] = [{'member': {'id': GROUP}}]
         self.assertEqual(len(self.reader().listing()), 1)
@@ -211,6 +225,9 @@ class OperatorTicketTest(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertIn('Shared question', response.text)
             self.assertIn('Public answer', response.text)
+            self.assertIn('チケット属性', response.text)
+            self.assertIn('data-ticket-attribute="reported_by"', response.text)
+            self.assertIn('data-ticket-attribute="rev_org"', response.text)
             self.assertNotIn('Secret note', response.text)
             self.assertNotIn('Other ticket', response.text)
             self.assertNotIn('directory-reader', response.text)

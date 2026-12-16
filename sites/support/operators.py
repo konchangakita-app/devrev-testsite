@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace, workspace_session_context
 from .tickets import PreviewTickets, TICKET_DISPLAY_ID, project, refs
+from .ticket_attributes import ticket_attributes
 
 
 class OperatorTickets(PreviewTickets):
@@ -96,6 +97,7 @@ class OperatorTickets(PreviewTickets):
                    if entry.get("type") == "timeline_comment" and entry.get("visibility") == "external"
                    and entry.get("object") == work["id"] and isinstance(entry.get("body"), str)]
         return replace(project(work, self.account), object_id=work["id"],
+                       attributes=ticket_attributes(work),
                        reply_allowed=self.reply_enabled(work["id"])), replies
 
 

@@ -1,0 +1,13 @@
+{% if ticket.attributes %}
+<section class="ticket-properties" aria-labelledby="ticket-properties-title">
+  <h3 id="ticket-properties-title">チケット属性 <span class="item-count">{{ ticket.attributes|length }}項目</span></h3>
+  <dl class="ticket-properties-list">
+    {% for field in ticket.attributes %}
+    <div class="ticket-property" data-ticket-attribute="{{ field.key }}">
+      <dt>{{ field.label }}<small>{{ field.key }}</small></dt>
+      <dd>{% if field.structured %}<details><summary>詳細を表示</summary><pre>{{ field.value }}</pre></details>{% else %}<span class="ticket-property-value">{{ field.value }}</span>{% endif %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}

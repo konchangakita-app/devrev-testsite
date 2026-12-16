@@ -80,3 +80,14 @@ button:disabled { opacity: .65; cursor: wait; }
 .assignment { display: flex; gap: 1rem 2rem; flex-wrap: wrap; margin-bottom: 0; }
 .assignment dt { color: var(--muted); font-size: .85rem; }
 .assignment dd { margin: 0; }
+
+.ticket-properties { margin-block: 1.5rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.ticket-properties-list { margin: .75rem 0; min-width: 0; }
+.ticket-property { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); gap: .75rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.ticket-property dt { font-weight: 650; overflow-wrap: anywhere; }
+.ticket-property dt small { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
+.ticket-property dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ticket-property-value, .ticket-property pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ticket-property pre { margin: .5rem 0 0; padding: .65rem; max-height: 24rem; overflow: auto; background: #f1f5f9; border-radius: .35rem; font-size: .8rem; }
+.ticket-property summary { cursor: pointer; color: var(--brand); }
+@media (max-width: 600px) { .ticket-property { grid-template-columns: minmax(0, 1fr); gap: .35rem; } }

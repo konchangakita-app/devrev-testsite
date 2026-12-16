@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace, WorkspaceSessionContext
 from .store import Account
+from .ticket_attributes import TicketAttribute
 
 TicketAccount = Account | PreviewAccount
 REV_REPLY_REFERENCE = "kon-support-reply/rev/"
@@ -38,6 +39,7 @@ class PreviewTicket:
     reply_allowed: bool = False
     customer_details: tuple[tuple[str, str], ...] = ()
     object_id: str = ""
+    attributes: tuple[TicketAttribute, ...] = ()
 
 
 @dataclass(frozen=True)

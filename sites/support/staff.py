@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace
 from .tickets import PreviewTickets, project, refs, token_claims, token_subject, TICKET_DISPLAY_ID
+from .ticket_attributes import ticket_attributes
 
 
 def create_staff_session(cfg: SupportSettings, api: httpx.Client, account: PreviewAccount) -> str:
@@ -114,6 +115,7 @@ class StaffTickets(PreviewTickets):
                    if entry.get('object') == work['id'] and entry.get('type') == 'timeline_comment'
                    and entry.get('visibility') == 'external' and isinstance(entry.get('body'), str)]
         return replace(project(work, self.account), object_id=work['id'],
+                       attributes=ticket_attributes(work),
                        reply_allowed=work['id'] in self.reply_targets), replies
 
     def reply_to_shared(self, display_id: str, message: str, submission: str):
