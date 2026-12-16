@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "status": "production-bidirectional-replies-enabled-for-TKT-351-only",
-  "observed_at": "2026-12-16T08:30:38.159292+00:00",
+  "status": "production-customer-plug-enabled-with-Rev-identity",
+  "observed_at": "2026-12-16T11:26:09.682713+00:00",
   "target": {
     "devrev_org": "kon-jp",
     "devrev_tenant": "dvrv-jp-1:devo/6M2YuzjOnn",
@@ -9,9 +9,9 @@
     "vercel_project_id": "prj_KLo1g91l2NkD1u72cq287mEI38D1",
     "vercel_project_name": "devrev-testsite",
     "production_alias": "devrev-testsite.vercel.app",
-    "production_deployment_id": "dpl_4KaUBLYbFZ76R9Xzsn4mfd6xCckh",
-    "production_commit": "73053e54afb59806c7d73e607fde3aaff3071286",
-    "github_main_commit": "73053e54afb59806c7d73e607fde3aaff3071286",
+    "production_deployment_id": "dpl_AdUHReXwU6BuCpfr4VJ6VuBPnzQM",
+    "production_commit": "eea7a3bfeee7bb55305b705cb61527fc135cbed4",
+    "github_main_commit": "eea7a3bfeee7bb55305b705cb61527fc135cbed4",
     "local_baseline_commit": "de4bd1d6c913b3a7da9162104d444ccda8958561",
     "previous_production_deployment_id": "dpl_2U7FvGocguh5KBG2inC84EFPFxTv"
   },
@@ -21,7 +21,8 @@
     "deferred": [
       "employee authentication / AAT or additional Rev account design",
       "revocation propagation time policy"
-    ]
+    ],
+    "PAT_policy": "No PAT for new work; Dev-user replies deferred; PLuG uses existing AAT and own Rev session"
   },
   "new_group_plan": [
     {
@@ -137,7 +138,8 @@
     "staff_workspace_access": {},
     "customer_reply_tickets": [
       "don:core:dvrv-jp-1:devo/6M2YuzjOnn:ticket/351"
-    ]
+    ],
+    "customer_plug_enabled": true
   },
   "preserve_existing_keys": [
     "SUPPORT_MODE",
@@ -805,10 +807,10 @@
     }
   },
   "pending_required_for_activation": [
-    "Confirm customer create Part/Owner, dedicated server write credential, and permitted creation workspaces",
-    "Enable and validate customer ticket creation independently",
-    "Expand reply tickets only through explicit per-ticket allowlists; maintain corresponding operator native shares",
-    "Defer employee authentication and revocation propagation policy"
+    "Customer new-ticket service authentication work paused while prioritizing customer PLuG",
+    "No personal PAT adoption; service identity required for any future ticket creation activation",
+    "Dev-user replies remain deferred",
+    "Revocation propagation time policy remains deferred"
   ],
   "checks": {
     "unique_group_ids": true,
@@ -828,7 +830,8 @@
     "production_page_activation_complete": true,
     "production_ticket_activation_complete": false,
     "production_operator_pilot_reply_complete": true,
-    "production_customer_pilot_followup_complete": true
+    "production_customer_pilot_followup_complete": true,
+    "customer_plug_live_validation_complete": true
   },
   "production_base_configuration_inspection": {
     "source": "Vercel Production base settings, selected non-secret fields only",
@@ -1108,8 +1111,8 @@
     }
   },
   "production_page_deployment": {
-    "code_commit": "73053e54afb59806c7d73e607fde3aaff3071286",
-    "deployment_id": "dpl_4KaUBLYbFZ76R9Xzsn4mfd6xCckh",
+    "code_commit": "eea7a3bfeee7bb55305b705cb61527fc135cbed4",
+    "deployment_id": "dpl_AdUHReXwU6BuCpfr4VJ6VuBPnzQM",
     "base_url": "https://devrev-testsite.vercel.app",
     "credential_store": "macOS Keychain",
     "credential_service": "devrev-testsite-support-pilot",
@@ -1140,7 +1143,9 @@
       "SUPPORT_STAFF_REPLIES_ENABLED",
       "SUPPORT_STAFF_WORKSPACE_ACCESS",
       "SUPPORT_PRODUCTION_PAGE_ACCOUNTS",
-      "SUPPORT_CUSTOMER_REPLY_TICKETS"
+      "SUPPORT_CUSTOMER_REPLY_TICKETS",
+      "SUPPORT_CUSTOMER_PLUG_APP_ID",
+      "SUPPORT_CUSTOMER_PLUG_ENABLED"
     ],
     "enabled_flags": [
       "page_shells_enabled",
@@ -1149,7 +1154,8 @@
       "customer_ticket_reads_enabled",
       "operator_ticket_reads_enabled",
       "operator_replies_enabled",
-      "customer_replies_enabled"
+      "customer_replies_enabled",
+      "customer_plug_enabled"
     ],
     "ticket_reads_enabled": true,
     "ticket_writes_enabled": true,
@@ -1197,5 +1203,31 @@
     "existing_OP_reply_and_permissions_preserved": true,
     "new_ticket_creation_enabled": false,
     "validation_report": "docs/support-kon-jp-customer-reply-validation.md"
+  },
+  "customer_plug": {
+    "enabled": true,
+    "app_id_key": "SUPPORT_CUSTOMER_PLUG_APP_ID",
+    "app_id_source": "existing kon-jp DEVREV_PLUG_APP_ID",
+    "pages": [
+      "/support/customer/",
+      "/support/customer/articles"
+    ],
+    "launcher": "standard SDK launcher, right 20px / bottom 20px",
+    "inline_panel": false,
+    "authentication": "existing AAT -> five-minute own Rev session",
+    "PAT_added_or_used_for_PLuG_authentication": false,
+    "session_recording_enabled": false,
+    "anonymous_fallback": false,
+    "token_refresh": "SDK fetchSessionToken, authenticated POST + CSRF",
+    "EU_SI_identity_verified": true,
+    "OP_session_denied": true,
+    "anonymous_session_denied": true,
+    "invalid_CSRF_denied": true,
+    "desktop_launcher_and_open_verified": true,
+    "mobile_launcher_and_fullscreen_open_verified": true,
+    "article_launcher_verified": true,
+    "logout_removes_launcher_and_denies_session": true,
+    "outbound_test_message_sent": false,
+    "validation_report": "docs/support-customer-plug-validation.md"
   }
 }

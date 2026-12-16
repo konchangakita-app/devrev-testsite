@@ -37,3 +37,7 @@
 PAT不要の候補は、権限スコープ付きSnap-inのサービスアカウントによる起票・共有。プラットフォームが関数呼び出し時に渡すservice_account_tokenを使用する構成を検討する。実環境でのインストール・必要スコープ・Webサイトからの安全な呼び出しは未確認であり、有効化済みとは扱わない。参照: [Snap-inスコープ](https://developer.devrev.ai/snapin-development/references/scopes)、[関数呼び出し時のサービス資格情報](https://developer.devrev.ai/snapin-development/references/function-invocation)。
 
 既存kon-jp CLIプロファイルは期限切れPATだった。種別・期限だけをメモリ内で確認し、その資格情報をAPIには使用していない。PATを発行しない管理者ログインが、サービス認証の設定を進めるための前提となる。
+
+## 優先順位の変更
+
+ユーザー指定により、新規起票用サービス認証の準備を一時停止し、EUお問い合わせページのPLuG設置を優先した。開始していたPAT発行なしのCLIログイン待機も停止した。新規起票は無効のまま。[PLuG検証](support-customer-plug-validation.md)を参照。
