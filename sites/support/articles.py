@@ -77,8 +77,9 @@ class ArticleReader:
             if (not isinstance(metadata, dict) or metadata.get('id') != article_id
                     or metadata.get('status') != 'published' or label(metadata.get('scope')) != scope):
                 raise HTTPException(404, '記事が見つかりません。')
-            endpoint = '/internal/articles.get' if self.account.role == 'rev' else '/articles.get'
-            response = self.api.get(endpoint, params={'id': article_id}, headers={'Authorization': f'Bearer {self.token}'})
+            # The public Dev projection omits published_version, including with beta scope.
+            response = self.api.get('/internal/articles.get', params={'id': article_id},
+                                    headers={'Authorization': f'Bearer {self.token}'})
             response.raise_for_status()
             article = response.json()['article']
             if (not isinstance(article, dict) or article.get('id') != article_id

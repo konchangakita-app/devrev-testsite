@@ -7,7 +7,7 @@
 既存のArticleReaderによるページ区分、記事閲覧グループ、Workspace、published、External/Internal、本人の記事取得の確認後に、本文を取得する。
 
 1. 本人が受け取ったresource.artifactsから、対応する本文artifactを1件選ぶ。複数の候補は推測で選ばない。
-2. 同じ本人セッションでartifacts.getとartifacts.downloadを呼ぶ。Revはinternal、Devはpublicの経路。管理資格情報での代替取得は行わない。
+2. 同じ本人資格情報でartifacts.getとartifacts.downloadを呼ぶ。Revはinternal、Devはpublicの経路。管理資格情報での代替取得は行わない。
 3. resource.published_versionを両APIに明示し、取得したartifact ID・version・ファイル形式を照合する。versionがない場合、最新バージョンへ切り替えない。extracted_contentの配列は添付情報であり、本文文字列として連結したり、公開版を保証できない抽出ファイルへ切り替えたりしない。
 4. 本人のdownload APIが返す303の署名URLだけを、別のHTTPクライアントで取得する。original_url・preview_url・元記事URLは取得に使わない。
 5. devrev/rtのJSONを既知のノードだけでHTML化する。本文テキストはエスケープし、タグ・属性をそのまま採用しない。検索には表示用のプレーンテキストを使う。
@@ -76,10 +76,10 @@ SUPPORT_ARTICLE_BODY_DOWNLOAD_HOSTS=["devrev-artifacts-prod-apnortheast1.s3-acce
 - スクリプトのエスケープ、危険なリンク属性・埋め込みの除外、プレーンテキストのHTML非実行。
 - 記事や本文が拒否された場合、ダウンロード・本文表示・本文検索への代替取得がないこと。
 - ページテンプレートでリッチ本文が表示され、通常の一覧では本文取得を省くこと。
-- Dev向けpublic経路は模擬APIで確認。Dev本人の実認証は引き続き[別課題](support-staff-validation.md)。
+- 初回のDev向けpublic artifact経路は模擬APIで確認。後続でDev本人資格情報方式の実認証・内部本文の実取得も確認した。[Dev検証記録](support-staff-validation.md)を参照。
 
 ブラウザでは合成リッチテキストで見出し・段落・箇条書き・太字を確認。390px幅でページ幅も390px、本文幅約321pxとなり、横にはみ出さなかった。ブラウザ用の合成データと、上記の実API確認は区別している。
 
-本番の本文用ホスト・記事設定の有効化は未実施。権限解除の反映時間、Dev認証、未対応本文形式は引き続き公開前の確認事項とする。
+本番の本文用ホスト・記事設定の有効化は未実施。権限解除の反映時間、Devサービス委任認証、未対応本文形式は引き続き公開前の確認事項とする。
 
 参考: [Get Artifact](https://developer.devrev.ai/api-reference/artifacts/get)、[Download Artifacts](https://developer.devrev.ai/api-reference/artifacts/download)、[Update Article（published_version）](https://developer.devrev.ai/beta/api-reference/articles/update-article)。Revのinternal経路は今回の実測であり、public APIと同じ正式契約を保証する記述ではない。

@@ -96,6 +96,16 @@ class ArticleAccessTest(unittest.TestCase):
             self.assertEqual(denied.exception.status_code, 404)
             self.assertFalse(any(ident == IDS['internal'] for ident, _ in self.calls))
 
+    def test_dev_reads_published_body_projection_with_own_identity(self):
+        self.account = PreviewAccount(id='3'*32, username='staff', role='dev',
+                                      devrev_user_id=f'don:identity:{TENANT}:devu/Staff')
+        with patch('sites.support.articles.create_staff_session', return_value='verified-dev-session'), \
+             patch.object(self.client, 'get', wraps=self.client.get) as get:
+            self.reader('operator').read(IDS['internal'])
+        self.assertTrue(any(call.args[0] == '/internal/articles.get'
+            and call.kwargs.get('headers', {}).get('Authorization') == 'Bearer verified-dev-session'
+            for call in get.call_args_list))
+
     def test_revocation_unknown_id_and_foreign_tenant_are_rejected_before_fetch(self):
         self.grants.clear()
         self.assertEqual(self.reader().listing(), [])

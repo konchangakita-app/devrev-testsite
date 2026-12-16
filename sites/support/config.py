@@ -75,6 +75,8 @@ class SupportSettings(BaseSettings):
     staff_ticket_reads_enabled: bool = False
     staff_replies_enabled: bool = False
     staff_identity_token: SecretStr = SecretStr("")
+    staff_auth_mode: Literal["delegated", "self-token"] = "delegated"
+    staff_self_tokens: dict[str, SecretStr] = Field(default_factory=dict, max_length=50)
     staff_workspace_access: dict[str, list[str]] = Field(default_factory=dict)
     preview_session_key: str = ""
     conversation_token: str = ""
@@ -106,6 +108,9 @@ class SupportSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_accounts(self):
+        for user_id in self.staff_self_tokens:
+            if not re.fullmatch(r"don:identity:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:devu/[A-Za-z0-9_-]+", user_id):
+                raise ValueError("Staff self credentials require full Dev user DONs")
         for article_id in self.article_catalog:
             if not re.fullmatch(r"don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:article/[A-Za-z0-9_-]+", article_id):
                 raise ValueError("Article catalog requires full article DONs")
@@ -161,6 +166,12 @@ class SupportSettings(BaseSettings):
             return bool(self.production_rev_token)
         return self.mode == "demo" or bool(self.ticket_token and self.ticket_fixtures)
 
+    def staff_identity_configured(self, account: PreviewAccount) -> bool:
+        if self.staff_auth_mode == "self-token":
+            token = self.staff_self_tokens.get(account.devrev_user_id)
+            return bool(token and token.get_secret_value())
+        return bool(self.staff_identity_token.get_secret_value())
+
     @property
     def ticket_creation_enabled(self) -> bool:
         return self.mode == "conversation-preview" and self.enabled and self.tickets_enabled and bool(
@@ -191,7 +202,7 @@ class SupportSettings(BaseSettings):
                     account.devrev_user_id.split(":")[2:4] == KON_JP_TENANT
                     and ((account.role == "rev" and account.conversation_id and self.production_rev_token)
                          or (account.role == "dev" and self.staff_enabled and account.password_hash
-                             and self.staff_identity_token.get_secret_value()))
+                             and self.staff_identity_configured(account)))
                     for account in accounts
                 )
             )

@@ -13,24 +13,34 @@ from .tickets import PreviewTickets, project, refs, token_claims, token_subject,
 
 
 def create_staff_session(cfg: SupportSettings, api: httpx.Client, account: PreviewAccount) -> str:
-    issuer = cfg.staff_identity_token.get_secret_value()
-    subject = token_subject(issuer).split(":")
+    """Mint a delegated session, or verify an explicitly configured credential of the same Dev."""
     expected = account.devrev_user_id.split(":")
-    if (not cfg.staff_enabled or account.role != "dev" or len(subject) != 5
-            or subject[:4] != expected[:4] or not subject[-1].startswith("svcacc/")):
+    if not cfg.staff_enabled or account.role != "dev":
         raise HTTPException(503, "社内担当者の認証設定をご確認ください。")
+    if cfg.staff_auth_mode == 'self-token':
+        configured = cfg.staff_self_tokens.get(account.devrev_user_id)
+        token = configured.get_secret_value() if configured else ''
+        if token_subject(token) != account.devrev_user_id:
+            raise HTTPException(503, "社内担当者の認証設定をご確認ください。")
+    else:
+        issuer = cfg.staff_identity_token.get_secret_value()
+        subject = token_subject(issuer).split(":")
+        if (len(subject) != 5 or subject[:4] != expected[:4] or not subject[-1].startswith("svcacc/")):
+            raise HTTPException(503, "社内担当者の認証設定をご確認ください。")
     try:
-        response = api.post('/auth-tokens.create', headers={'Authorization': f'Bearer {issuer}'}, json={
-            'act_as': account.devrev_user_id, 'expires_in_mins': 5,
-            'requested_token_type': 'urn:devrev:params:oauth:token-type:session:dev',
-        })
-        response.raise_for_status()
-        data = response.json()
-        token = data.get('access_token') if isinstance(data, dict) else None
+        if cfg.staff_auth_mode == 'delegated':
+            response = api.post('/auth-tokens.create', headers={'Authorization': f'Bearer {issuer}'}, json={
+                'act_as': account.devrev_user_id, 'expires_in_mins': 5,
+                'requested_token_type': 'urn:devrev:params:oauth:token-type:session:dev',
+            })
+            response.raise_for_status()
+            data = response.json()
+            token = data.get('access_token') if isinstance(data, dict) else None
         if not isinstance(token, str) or token_subject(token) != account.devrev_user_id:
             raise ValueError('Identity mismatch')
         expiration = token_claims(token).get('exp')
-        if type(expiration) is not int or not 0 < expiration-time() <= 330:
+        if (type(expiration) is not int or expiration <= time()
+                or (cfg.staff_auth_mode == 'delegated' and expiration-time() > 330)):
             raise ValueError('Invalid lifetime')
         response = api.get('/dev-users.self', headers={'Authorization': f'Bearer {token}'})
         response.raise_for_status()

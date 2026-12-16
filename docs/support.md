@@ -222,7 +222,7 @@ Revオペレーターの読み取りに加え、下記の公開回答送信を�
 
 社内Dev向けのログイン、担当Workspace・本人／チーム担当のチケット取得、本人名義の公開回答を追加した。Revの会員DB・本人セッションとは分離し、別のスタッフ設定で制御する。初期状態はすべて無効。
 
-模擬APIと合成ブラウザでは確認済みだが、実APIでは既存のテスト用AATによるDev本人セッションの発行が403になった。したがって実環境のDev対応は未完了で、本番有効化しない。Dev委任に対応したサービス認証方式・権限の用意と実証が必要。設定・確認内容・制限は [社内Dev検証記録](support-staff-validation.md) に記載する。
+`SUPPORT_STAFF_AUTH_MODE=delegated` が既定で、サービス主体の `SUPPORT_STAFF_IDENTITY_TOKEN` から5分のDev本人セッションを発行する候補経路。実APIの当該AATでは403が残る。明示的に `self-token` を選び、`SUPPORT_STAFF_SELF_TOKENS` にDev DON→その本人の資格情報を設定する方式も追加した。同じ本人のsub・期限・dev-users.selfのIDとactive状態を毎回確認し、別人・管理用資格情報への切り替えはしない。self-tokenでは元の本人資格情報を使い、5分セッションへの変換やSSOは行わない。テスト組織では通常ログインPOST・Cookieと内部記事の本文表示・検索まで実APIで確認済み。本番は引き続き無効。設定・確認内容・制限は [社内Dev検証記録](support-staff-validation.md) に記載する。
 
 ### 記事A・B・内部の一覧・検索・詳細
 
@@ -232,4 +232,4 @@ Revオペレーターの読み取りに加え、下記の公開回答送信を�
 
 本文は文字列のextracted_contentをエスケープ表示する。resource.artifactsのdevrev/rt・text/plain・text/markdownにも対応し、本人のartifact取得許可とresource.published_versionを照合して本文を取得する。`SUPPORT_ARTICLE_BODY_DOWNLOAD_HOSTS` は既定空で、確認したDevRevストレージホストのJSON配列を明示する。リッチテキストは既知のタグだけで生成し、画像・埋め込み・危険な属性は表示しない。本文取得は最大256 KiB、通常の一覧では省略し、詳細と検索時に実行する。元URLへのリンクは従来の `SUPPORT_ARTICLE_RESOURCE_HOSTS` のHTTPSホストだけ。カタログは最大50件、検索語120字まで。記事障害で業務ページ全体を止めず、記事欄に失敗を表示する。[本文の設定・検証記録](support-article-bodies-validation.md)を参照。
 
-実APIでも専用A/B記事の閲覧と非対象者のB拒否、所属解除後の拒否を確認した。直接APIの所属解除反映には今回約62秒かかり、即時失効を保証する結果ではない。既存公開記事の本人による本文取得・表示・検索と内部記事・本文のRev拒否も確認済み。正式API契約・反映時間・Dev認証の確認が残る。本番では無効を維持する。[記事検証記録](support-articles-validation.md)を参照。
+実APIでも専用A/B記事の閲覧と非対象者のB拒否、所属解除後の拒否を確認した。直接APIの所属解除反映には今回約62秒かかり、即時失効を保証する結果ではない。既存公開記事の本人による本文取得・表示・検索と内部記事・本文のRev拒否も確認済み。Dev本人資格情報方式では内部記事の実閲覧も確認済み。正式API契約・反映時間・Devサービス委任認証の確認が残る。本番では無効を維持する。[記事検証記録](support-articles-validation.md)を参照。
