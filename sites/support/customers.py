@@ -9,6 +9,7 @@ from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace, workspace_session_context
 from .tickets import PreviewTickets, TICKET_DISPLAY_ID, refs, token_subject
 from .ticket_attributes import ticket_attributes
+from .created_tickets import is_created_ticket, routing_groups, signed_reference
 
 
 class CustomerTickets(PreviewTickets):
@@ -17,6 +18,7 @@ class CustomerTickets(PreviewTickets):
             raise HTTPException(403, "問い合わせを操作する権限がありません。")
         super().__init__(cfg, api)
         self.account, self.workspace, self.cfg = account, workspace, cfg
+        self.authorized_metadata = {}
         if workspace.devrev_id.split(":")[:4] != account.devrev_user_id.split(":")[:4]:
             raise HTTPException(403, "ワークスペースの組織が一致しません。")
         try:
@@ -32,6 +34,7 @@ class CustomerTickets(PreviewTickets):
         tenant = self.account.devrev_user_id.split(":")[2:4]
         subject = token_subject(self.cfg.customer_create_token.get_secret_value()).split(":")
         return bool(self.cfg.customer_creates_enabled and self.writable()
+                    and (not self.cfg.created_ticket_routing_enabled or routing_groups(self.cfg, self.workspace.devrev_id))
                     and self.cfg.customer_create_part and self.cfg.customer_create_owner
                     and self.cfg.customer_create_part.split(":")[2:4] == tenant
                     and self.cfg.customer_create_owner.split(":")[2:4] == tenant
@@ -46,6 +49,7 @@ class CustomerTickets(PreviewTickets):
                 or not isinstance(visible.get("rev_org"), dict)
                 or visible["rev_org"].get("id") != self.workspace.devrev_id):
             raise HTTPException(404, "チケットが見つかりません。")
+        self.authorized_metadata[visible['id']] = metadata
         return visible
 
     def attributes_for(self, display_id: str):
@@ -53,7 +57,8 @@ class CustomerTickets(PreviewTickets):
 
     def can_reply_to(self, ticket_id: str) -> bool:
         return bool(self.cfg.customer_replies_enabled and self.writable()
-                    and ticket_id in self.cfg.customer_reply_tickets)
+                    and (ticket_id in self.cfg.customer_reply_tickets
+                         or is_created_ticket(self.cfg, self.authorized_metadata.get(ticket_id, {}))))
 
     def reply(self, display_id: str, message: str, submission: str) -> None:
         if not self.cfg.customer_replies_enabled or not self.writable():
@@ -73,6 +78,9 @@ class CustomerTickets(PreviewTickets):
                 or len(title) > 160 or len(body) > 4000):
             raise HTTPException(422, "件名・本文と送信IDをご確認ください。")
         reference = f"kon-support-customer/{self.account.devrev_user_id}/{self.workspace.id}/{submission}"
+        if self.cfg.created_ticket_routing_enabled:
+            reference = signed_reference(self.cfg, self.context.account_id, self.account.devrev_user_id,
+                                         self.workspace.devrev_id, submission)
 
         def verified(work: dict) -> bool:
             if not isinstance(work, dict) or not all(isinstance(work.get(key), dict) for key in ("account", "rev_org", "applies_to_part")):
@@ -120,4 +128,35 @@ class CustomerTickets(PreviewTickets):
                 raise HTTPException(502, "作成結果を取得できませんでした。履歴をご確認ください。") from None
         if not verified(work):
             raise HTTPException(502, "作成した問い合わせの依頼者・公開範囲・対象を確認できませんでした。")
+        if self.cfg.created_ticket_routing_enabled:
+            self.route_created_ticket(writer, work)
         return work["display_id"]
+
+    def route_created_ticket(self, writer: httpx.Client, work: dict) -> None:
+        if not is_created_ticket(self.cfg, work):
+            raise HTTPException(502, "作成したお問い合わせの送信先を確認できませんでした。")
+        groups = routing_groups(self.cfg, self.workspace.devrev_id)
+        role = self.cfg.created_ticket_operator_role
+        try:
+            response = writer.get('/internal/works.get', params={'id': work['id']})
+            response.raise_for_status()
+            current = response.json()['work']
+            if not is_created_ticket(self.cfg, current) or current['id'] != work['id']:
+                raise ValueError('Created ticket identity changed')
+            shares = {s['member']['id']: s['role']['id'] for s in current.get('shared_with', [])}
+            if any(shares.get(group) != role for group in groups):
+                shares.update({group: role for group in groups})
+                response = writer.post('/internal/works.update', json={
+                    'id': work['id'], 'type': 'ticket', 'shared_with': {
+                        'set': [{'member': member, 'role': share_role} for member, share_role in shares.items()]},
+                })
+                response.raise_for_status()
+            response = writer.get('/internal/works.get', params={'id': work['id']})
+            response.raise_for_status()
+            saved = response.json()['work']
+            shares = {s['member']['id']: s['role']['id'] for s in saved.get('shared_with', [])}
+            if (saved['id'] != work['id'] or not is_created_ticket(self.cfg, saved)
+                    or any(shares.get(group) != role for group in groups)):
+                raise ValueError('Routing was not saved')
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            raise HTTPException(502, "お問い合わせは保存されました。受付先を確認中のため、同じフォームから再度お試しください。") from None

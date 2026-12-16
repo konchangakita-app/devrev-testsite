@@ -309,7 +309,7 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                     customer = CustomerTickets(cfg, api, account, selected)
                     selected_ticket = replace(selected_ticket, attributes=customer.attributes_for(ticket))
                 if selected.devrev_id in cfg.customer_write_workspaces and (cfg.customer_creates_enabled or cfg.customer_replies_enabled):
-                    writer = CustomerTickets(cfg, api, account, selected)
+                    writer = customer if ticket else CustomerTickets(cfg, api, account, selected)
                     customer_create_enabled = writer.can_create()
                     customer_reply_enabled = bool(selected_ticket and writer.can_reply_to(selected_ticket.object_id))
                     if customer_create_enabled:

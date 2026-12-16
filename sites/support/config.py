@@ -63,6 +63,10 @@ class SupportSettings(BaseSettings):
     customer_reply_tickets: list[str] = Field(default_factory=list)
     customer_write_workspaces: list[str] = Field(default_factory=list)
     customer_create_token: SecretStr = SecretStr("")
+    created_ticket_routing_enabled: bool = False
+    created_ticket_signing_key: SecretStr = SecretStr("")
+    created_ticket_operator_groups: dict[str, list[str]] = Field(default_factory=dict)
+    created_ticket_operator_role: str = ""
     customer_create_part: str = Field(
         default="", pattern=r"^$|^don:core:dvrv-[a-z]+-[0-9]+:devo/[A-Za-z0-9]+:(?:product|capability|feature|enhancement|runnable|linkable|part)/[A-Za-z0-9]+$",
     )

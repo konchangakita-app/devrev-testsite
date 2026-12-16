@@ -10,6 +10,7 @@ from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace, workspace_session_context
 from .tickets import PreviewTickets, TICKET_DISPLAY_ID, project, refs
 from .ticket_attributes import ticket_attributes
+from .created_tickets import is_created_ticket, routing_groups
 
 
 class OperatorTickets(PreviewTickets):
@@ -20,6 +21,8 @@ class OperatorTickets(PreviewTickets):
         super().__init__(cfg, api)
         self.reply_targets = set(cfg.operator_reply_tickets) if cfg.operator_replies_enabled and cfg.operator_ticket_reads_enabled else set()
         self.account = account
+        self.cfg = cfg
+        self.authorized_metadata = {}
         self.workspace = workspace
         self.groups = set()
         # Membership is specific to the selected Workspace; page membership alone is insufficient.
@@ -70,6 +73,7 @@ class OperatorTickets(PreviewTickets):
         if (not isinstance(visible, dict) or not self.matches_scope(visible, display_id, rev_response=True)
                 or visible.get("id") != metadata["id"]):
             raise HTTPException(404, "チケットが見つかりません。")
+        self.authorized_metadata[visible['id']] = metadata
         return visible
 
     def listing(self):
@@ -111,7 +115,17 @@ class OperatorTickets(PreviewTickets):
 
 
     def reply_enabled(self, ticket_id: str) -> bool:
-        return ticket_id in self.reply_targets
+        if ticket_id in self.reply_targets:
+            return True
+        if not self.cfg.operator_replies_enabled or not self.cfg.operator_ticket_reads_enabled:
+            return False
+        work = self.authorized_metadata.get(ticket_id, {})
+        if not is_created_ticket(self.cfg, work):
+            return False
+        groups = set(routing_groups(self.cfg, self.workspace.devrev_id)) & self.groups
+        return any(s.get('member', {}).get('id') in groups
+                   and s.get('role', {}).get('id') == self.cfg.created_ticket_operator_role
+                   for s in work.get('shared_with', []))
 
     def reply_to_shared(self, display_id: str, message: str, submission: str) -> None:
         if not re.fullmatch(r"[a-f0-9]{32}", submission) or not message.strip() or len(message) > 4000:

@@ -129,6 +129,34 @@ class OperatorTicketTest(unittest.TestCase):
         self.assertEqual(fields['future_attribute'], 'null')
         self.assertEqual(reader.listing()[0].attributes, ())
 
+    def test_signed_site_created_ticket_can_be_answered_without_static_allowlist(self):
+        from pydantic import SecretStr
+        from sites.support.created_tickets import signed_reference
+        self.cfg.operator_replies_enabled = self.cfg.operator_ticket_reads_enabled = True
+        self.cfg.created_ticket_routing_enabled = True
+        self.cfg.created_ticket_signing_key = SecretStr('test-routing-key-' * 3)
+        self.cfg.created_ticket_operator_groups = {WS: [GROUP]}
+        self.cfg.created_ticket_operator_role = f'don:identity:{TENANT}:role/Editor'
+        self.cfg.customer_create_owner = f'don:identity:{TENANT}:devu/Creator'
+        self.cfg.customer_create_part = f'don:core:{TENANT}:product/Support'
+        self.cfg.customer_create_token = SecretStr(jwt(self.cfg.customer_create_owner))
+        self.work.update(account={'id': ACCOUNT}, owned_by=[{'id': self.cfg.customer_create_owner}],
+                         applies_to_part={'id': self.cfg.customer_create_part},
+                         created_by={'id': self.cfg.customer_create_owner},
+                         shared_with=[{'member': {'id': GROUP}, 'role': {'id': self.cfg.created_ticket_operator_role}}])
+        self.work['external_ref'] = signed_reference(self.cfg, ACCOUNT, self.work['reported_by'][0]['id'], WS, 'a'*32)
+        reader = self.reader()
+        self.assertTrue(reader.detail('TKT-1')[0].reply_allowed)
+        reader.reply_to_shared('TKT-1', 'Answer', 'b'*32)
+        self.assertEqual(len(self.stored), 1)
+        for replacement in ('kon-support-customer/forged', self.work['external_ref'][:-1] + 'x'):
+            self.work['external_ref'] = replacement
+            self.assertFalse(reader.detail('TKT-1')[0].reply_allowed)
+            with self.assertRaises(HTTPException) as denied:
+                reader.reply_to_shared('TKT-1', 'Not allowed', 'c'*32)
+            self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual(len(self.stored), 1)
+
     def test_group_share_requires_workspace_specific_membership(self):
         self.work['shared_with'] = [{'member': {'id': GROUP}}]
         self.assertEqual(len(self.reader().listing()), 1)

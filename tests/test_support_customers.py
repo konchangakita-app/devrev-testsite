@@ -40,6 +40,7 @@ class CustomerTicketTest(unittest.TestCase):
         self.create_corruption = {}
         self.lose_create = False
         self.race_create = False
+        self.routing_failure = False
         self.api_calls = []
         self.client = self.api('directory-reader')
         self.writer = self.api(self.cfg.customer_create_token.get_secret_value())
@@ -64,6 +65,14 @@ class CustomerTicketTest(unittest.TestCase):
             if request.url.path.startswith('/internal') and self.fixture.visible_work is not None:
                 w = self.fixture.visible_work
             return httpx.Response(200, json={'work': w}) if w else httpx.Response(404)
+        if request.url.path == '/internal/works.update':
+            if self.routing_failure:
+                return httpx.Response(503)
+            data = json.loads(request.content)
+            w = self.work_for(data['id'])
+            w['shared_with'] = [{'member': {'id': x['member']}, 'role': {'id': x['role']}}
+                                for x in data['shared_with']['set']]
+            return httpx.Response(200, json={'work': w})
         if request.url.path == '/works.create':
             self.assertEqual(request.headers['Authorization'], 'Bearer '+self.cfg.customer_create_token.get_secret_value())
             data = json.loads(request.content)
@@ -76,6 +85,7 @@ class CustomerTicketTest(unittest.TestCase):
                     'reported_by': [{'id': u} for u in data['reported_by']],
                     'owned_by': [{'id': u} for u in data['owned_by']], 'visibility': {'label': 'external'},
                     'account': {'id': ACCOUNT}, 'rev_org': {'id': WS}, 'applies_to_part': {'id': PART},
+                    'created_by': {'id': OWNER}, 'shared_with': [],
                     **self.create_corruption}
             self.created.append(work)
             if self.lose_create:
@@ -102,6 +112,59 @@ class CustomerTicketTest(unittest.TestCase):
             self.assertNotIn('ADMIN_METADATA_ONLY', response.text)
             self.fixture.rev_denied = True
             self.assertEqual(client.get('/support/customer/?workspace=REV-One&ticket=TKT-1').status_code, 404)
+
+    def enable_routing(self):
+        self.cfg.page_groups['operator'] = [operator_fixtures.GROUP]
+        self.cfg.created_ticket_routing_enabled = True
+        self.cfg.created_ticket_signing_key = SecretStr('test-routing-key-' * 3)
+        self.cfg.created_ticket_operator_groups = {WS: [operator_fixtures.GROUP]}
+        self.cfg.created_ticket_operator_role = f'don:identity:{TENANT}:role/Editor'
+        self.cfg.customer_reply_tickets = []
+
+    def test_created_ticket_routing_and_signed_followup(self):
+        from sites.support.created_tickets import is_created_ticket
+        self.enable_routing()
+        service = self.service()
+        self.assertEqual(service.create(self.writer, 'Question', 'Details', 'a'*32), 'TKT-100')
+        w = self.created[0]
+        self.assertTrue(is_created_ticket(self.cfg, w))
+        self.assertEqual(w['shared_with'], [{'member': {'id': operator_fixtures.GROUP},
+                                            'role': {'id': self.cfg.created_ticket_operator_role}}])
+        service.authorized_work('TKT-100')
+        self.assertTrue(service.can_reply_to(w['id']))
+        service.reply('TKT-100', 'Follow up', 'b'*32)
+        self.assertEqual(len(self.fixture.stored), 1)
+        original = w['external_ref']
+        w['external_ref'] = original[:-1] + ('0' if original[-1] != '0' else '1')
+        self.assertFalse(is_created_ticket(self.cfg, w))
+        with self.assertRaises(HTTPException) as denied:
+            service.reply('TKT-100', 'Not allowed', 'c'*32)
+        self.assertEqual(denied.exception.status_code, 403)
+
+    def test_routing_retry_does_not_create_duplicate_ticket(self):
+        self.enable_routing()
+        service = self.service()
+        self.routing_failure = True
+        with self.assertRaises(HTTPException) as failed:
+            service.create(self.writer, 'Question', 'Details', 'a'*32)
+        self.assertEqual(failed.exception.status_code, 502)
+        self.assertEqual(len(self.created), 1)
+        self.routing_failure = False
+        self.assertEqual(service.create(self.writer, 'Question', 'Details', 'a'*32), 'TKT-100')
+        self.assertEqual(len(self.created), 1)
+        self.assertEqual(len(self.created[0]['shared_with']), 1)
+
+    def test_enabled_routing_missing_key_or_group_blocks_creation(self):
+        self.enable_routing()
+        for changes in ({'created_ticket_signing_key': SecretStr('')},
+                        {'created_ticket_operator_groups': {}}, {'created_ticket_operator_role': ''},
+                        {'page_groups': {'operator': []}}):
+            cfg = self.cfg.model_copy(update=changes)
+            service = CustomerTickets(cfg, self.client, self.account, self.workspace)
+            self.assertFalse(service.can_create())
+            with self.assertRaises(HTTPException):
+                service.create(self.writer, 'Question', 'Details', 'a'*32)
+        self.assertEqual(self.created, [])
 
     def test_create_binds_reporter_workspace_owner_and_replay(self):
         service = self.service()
