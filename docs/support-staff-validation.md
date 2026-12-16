@@ -112,3 +112,10 @@ Devの本文artifactは、本人のpublic artifacts.get・artifacts.downloadで�
 
 
 共有サービス方式を継続する場合は、公式の[Snap-in scopes](https://developer.devrev.ai/snapin-development/references/scopes)にあるimpersonateスコープと、その適用条件を確認する。これはAATにact_asを指定するだけの方式とは区別する。今回はサービスアカウントの権限・Snap-in・allowlistを変更していない。
+
+
+## 本番認証の採用方針（ユーザー指定、2026-12-16）
+
+個人PAT方式は検証用の実証として残し、本番採用しない。AATを使う方式、または社員にRevアカウントも用意する方式を後続の検討候補とする。どちらも今回の判断で実装・採用済みとは扱わない。社員Rev方式の内部記事アクセスとDevアカウントとの対応も、別途設計する。
+
+Dev認証の方式決定を待たず、Revの問い合わせ・回答ページに必要なkon-jp設定の準備を先行する。本番のself-token設定・個人PAT登録・Dev機能有効化は行わない。
