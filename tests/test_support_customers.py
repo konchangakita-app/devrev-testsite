@@ -29,6 +29,7 @@ class CustomerTicketTest(unittest.TestCase):
         self.cfg.customer_creates_enabled = True
         self.cfg.customer_replies_enabled = True
         self.cfg.customer_write_workspaces = [WS]
+        self.cfg.customer_reply_tickets = [f'don:core:{TENANT}:ticket/1', f'don:core:{TENANT}:ticket/100']
         self.cfg.customer_create_part = PART
         self.cfg.customer_create_owner = OWNER
         self.cfg.customer_create_token = SecretStr(operator_fixtures.jwt(OWNER))
@@ -149,6 +150,19 @@ class CustomerTicketTest(unittest.TestCase):
                 CustomerTickets(cfg, self.client, self.account, self.workspace).create(self.writer, 'Question', 'Details', 'a'*32)
             self.assertEqual(denied.exception.status_code, 403)
         self.assertEqual(self.created, [])
+
+    def test_followup_requires_explicit_ticket_allowlist(self):
+        self.cfg.customer_reply_tickets = []
+        service = self.service()
+        self.assertFalse(service.can_reply_to(self.fixture.work['id']))
+        with self.assertRaises(HTTPException) as denied:
+            service.reply('TKT-1', 'Not allowed', 'a'*32)
+        self.assertEqual(denied.exception.status_code, 403)
+        with self.route_client() as (client, _, _):
+            response = client.get('/support/customer/?workspace=REV-One&ticket=TKT-1')
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('action="/support/customer/tickets/TKT-1/replies"', response.text)
+        self.assertEqual(self.fixture.stored, [])
 
     def test_followup_only_own_external_ticket_and_rev_author(self):
         service = self.service()

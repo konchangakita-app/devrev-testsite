@@ -60,6 +60,7 @@ class SupportSettings(BaseSettings):
     customer_ticket_reads_enabled: bool = False
     customer_creates_enabled: bool = False
     customer_replies_enabled: bool = False
+    customer_reply_tickets: list[str] = Field(default_factory=list)
     customer_write_workspaces: list[str] = Field(default_factory=list)
     customer_create_token: SecretStr = SecretStr("")
     customer_create_part: str = Field(

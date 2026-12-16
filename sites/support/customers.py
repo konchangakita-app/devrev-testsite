@@ -51,12 +51,18 @@ class CustomerTickets(PreviewTickets):
     def attributes_for(self, display_id: str):
         return ticket_attributes(self.authorized_work(display_id))
 
+    def can_reply_to(self, ticket_id: str) -> bool:
+        return bool(self.cfg.customer_replies_enabled and self.writable()
+                    and ticket_id in self.cfg.customer_reply_tickets)
+
     def reply(self, display_id: str, message: str, submission: str) -> None:
         if not self.cfg.customer_replies_enabled or not self.writable():
             raise HTTPException(403, "追加メッセージの送信は有効になっていません。")
         if not re.fullmatch(r"[a-f0-9]{32}", submission) or not message.strip() or len(message) > 4000:
             raise HTTPException(422, "メッセージと送信IDをご確認ください。")
         work = self.authorized_work(display_id)
+        if not self.can_reply_to(work['id']):
+            raise HTTPException(403, "このチケットへの追加メッセージは有効になっていません。")
         reference = f"kon-support-customer-reply/{self.account.devrev_user_id}/{submission}"
         self.save_public_reply(work, self.account, self.session, message, reference)
 
