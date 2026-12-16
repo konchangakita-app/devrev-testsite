@@ -1,4 +1,5 @@
 import json
+import base64
 import re
 import unittest
 from unittest.mock import patch
@@ -53,6 +54,11 @@ class CustomerPlugTest(unittest.TestCase):
             csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
             self.assertEqual(client.post('/support/customer/plug/session-token', data={'csrf': csrf}).status_code, 404)
             mint.assert_not_called()
+
+    def test_wrapped_public_app_id_with_vendor_suffix(self):
+        encoded = base64.b64encode((self.cfg.customer_plug_app_id + '__|__2026-06-04 UTC').encode()).decode()
+        self.cfg.customer_plug_app_id = 'DvRvStP' + encoded + 'xlxendsDvRv'
+        self.assertEqual(customer_plug_app_id(self.cfg), self.cfg.customer_plug_app_id)
 
     def test_token_issuer_uses_aat_and_verified_rev_without_traits_or_pat(self):
         seen = []

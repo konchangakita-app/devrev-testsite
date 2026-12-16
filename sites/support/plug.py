@@ -18,6 +18,7 @@ def customer_plug_app_id(cfg: SupportSettings) -> str:
     candidates = [app_id]
     for chunk in re.findall(r'ZG9u[A-Za-z0-9+/=_-]+', app_id):
         try:
+            chunk = chunk.split('=', 1)[0]
             candidates.append(base64.urlsafe_b64decode(chunk + '=' * (-len(chunk) % 4)).decode())
         except (ValueError, binascii.Error, UnicodeDecodeError):
             continue
