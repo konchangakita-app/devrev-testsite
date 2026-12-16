@@ -1,6 +1,7 @@
 """Independent support UI with server-side identity and ticket access checks."""
 
 import secrets
+from dataclasses import replace
 from hashlib import sha256
 from hmac import digest
 from pathlib import Path
@@ -305,6 +306,8 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
                 items = reader.list_for(account, workspace_id=selected.devrev_id)
                 if ticket:
                     selected_ticket, replies = reader.detail_for(ticket, account, workspace_id=selected.devrev_id)
+                    customer = CustomerTickets(cfg, api, account, selected)
+                    selected_ticket = replace(selected_ticket, attributes=customer.attributes_for(ticket))
                 if selected.devrev_id in cfg.customer_write_workspaces and (cfg.customer_creates_enabled or cfg.customer_replies_enabled):
                     writer = CustomerTickets(cfg, api, account, selected)
                     customer_create_enabled = writer.can_create()

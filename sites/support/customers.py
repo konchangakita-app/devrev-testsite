@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from .config import PreviewAccount, SupportSettings
 from .portal import PortalWorkspace, workspace_session_context
 from .tickets import PreviewTickets, TICKET_DISPLAY_ID, refs, token_subject
+from .ticket_attributes import ticket_attributes
 
 
 class CustomerTickets(PreviewTickets):
@@ -46,6 +47,9 @@ class CustomerTickets(PreviewTickets):
                 or visible["rev_org"].get("id") != self.workspace.devrev_id):
             raise HTTPException(404, "チケットが見つかりません。")
         return visible
+
+    def attributes_for(self, display_id: str):
+        return ticket_attributes(self.authorized_work(display_id))
 
     def reply(self, display_id: str, message: str, submission: str) -> None:
         if not self.cfg.customer_replies_enabled or not self.writable():

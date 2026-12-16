@@ -3,7 +3,7 @@
 {% block page_heading %}お問い合わせ{% endblock %}
 {% block page_description %}お困りごとの確認から、お問い合わせとその後のやり取りまで。{% endblock %}
 {% block workspace_content %}
-<div class="customer-workspace">
+<div class="customer-workspace{% if shell_ticket %} customer-ticket-selected{% endif %}">
   <div class="workspace-primary">
     <details class="panel new-inquiry">
       <summary><span><strong>新しいお問い合わせ</strong><small>件名と内容を入力して相談する</small></span><span class="summary-plus" aria-hidden="true">＋</span></summary>
@@ -48,6 +48,7 @@
       </div>
       {% endif %}
     </section>
+    <div{% if shell_ticket %} class="ticket-detail-layout"{% endif %}>
     <section class="panel workspace-section" aria-labelledby="inquiry-detail-title">
       <div class="section-heading"><div><h2 id="inquiry-detail-title">お問い合わせの詳細</h2><p>お問い合わせ内容と返信をまとめて確認できます。</p></div></div>
       {% if shell_ticket %}
@@ -80,6 +81,12 @@
       </div>
       {% endif %}
     </section>
+    {% if shell_ticket %}
+    <aside class="panel workspace-section ticket-attribute-sidebar" aria-label="チケット属性">
+      {% with ticket=shell_ticket %}{% include "ticket_attributes.html" %}{% endwith %}
+    </aside>
+    {% endif %}
+    </div>
   </div>
   <aside class="panel workspace-section article-sidebar" aria-labelledby="customer-articles-title">
     <div class="section-heading"><div><p class="section-kicker">HELP CENTER</p><h2 id="customer-articles-title">お問い合わせの前に</h2><p>よくあるご質問や使い方をご案内します。</p></div></div>

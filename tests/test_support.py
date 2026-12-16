@@ -735,6 +735,12 @@ class SupportTest(unittest.TestCase):
         def transport(request):
             if request.url.path == "/internal/works.get":
                 ticket_id = request.url.params["id"]
+                if request.headers["Authorization"] == "Bearer workspace-session":
+                    item = next(w for w in items.values() if w["id"] == ticket_id)
+                    return httpx.Response(200, json={"work": {
+                        key: value for key, value in item.items()
+                        if key in {"id", "display_id", "type", "title", "reported_by", "rev_org"}
+                    }})
                 username = {"TKT-328": "kon111", "TKT-338": "kon212"}[ticket_id]
                 self.assertEqual(request.headers["Authorization"], f"Bearer {username}-session")
                 work = {key: value for key, value in items[ticket_id].items()
@@ -776,7 +782,9 @@ class SupportTest(unittest.TestCase):
             "SUPPORT_CUSTOMER_TICKET_READS_ENABLED": "true",
             "SUPPORT_PAGE_GROUPS": json.dumps({"customer": [f"don:identity:{tenant}:group/Customers"]}),
             "SUPPORT_PAGE_SHELL_ACCESS": json.dumps({user: ["customer"] for user in users.values()}),
-        }), patch("sites.support.main.restaurant_member", return_value=member), patch(
+        }), patch("sites.support.customers.workspace_session_context", return_value=SimpleNamespace()), patch(
+            "sites.support.customers.CustomerTickets.rev_session", return_value="workspace-session",
+        ), patch("sites.support.main.restaurant_member", return_value=member), patch(
             "sites.support.main.load_portal_workspaces", side_effect=choices,
         ), patch("sites.support.main.load_group_pages", return_value=("customer",)), patch("sites.support.main.ticket_client", side_effect=lambda token: httpx.Client(
             base_url="https://api.devrev.ai", headers={"Authorization": f"Bearer {token}"},

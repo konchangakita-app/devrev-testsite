@@ -21,12 +21,12 @@
     {% endif %}
   </section>
   <div class="workspace-primary">
+    <div{% if shell_ticket %} class="ticket-detail-layout"{% endif %}>
     <section class="panel workspace-section answer-panel" aria-labelledby="answer-title">
       <div class="section-heading"><div><p class="section-kicker">CUSTOMER SUPPORT</p><h2 id="answer-title">チケットの詳細・回答</h2></div></div>
       {% if shell_ticket %}
       <p class="ticket-id">{{ shell_ticket.id }} · {{ shell_ticket.status }}</p>
       <h3>{{ shell_ticket.title }}</h3><p class="message-body">{{ shell_ticket.description }}</p>
-      {% with ticket=shell_ticket %}{% include "ticket_attributes.html" %}{% endwith %}
       <h3>公開返信</h3>
       <ol class="history">{% for reply in shell_replies %}<li><strong>{{ reply.author }}</strong>{% if reply.posted_at %}<span> · {{ reply.posted_at }}</span>{% endif %}<p class="message-body">{{ reply.body }}</p></li>{% else %}<li>返信はまだありません。</li>{% endfor %}</ol>
       {% else %}
@@ -49,6 +49,12 @@
       </div>
       {% endif %}
     </section>
+    {% if shell_ticket %}
+    <aside class="panel workspace-section ticket-attribute-sidebar" aria-label="チケット属性">
+      {% with ticket=shell_ticket %}{% include "ticket_attributes.html" %}{% endwith %}
+    </aside>
+    {% endif %}
+    </div>
     <section class="panel workspace-section" aria-labelledby="operator-articles-title">
       <div class="section-heading"><div><h2 id="operator-articles-title">対応に使う記事</h2><p>閲覧権限のある記事を参照できます。</p></div></div>
     {% include "article_panel.html" %}

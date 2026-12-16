@@ -60,6 +60,8 @@ class CustomerTicketTest(unittest.TestCase):
             if request.url.path.startswith('/internal') and self.fixture.rev_denied:
                 return httpx.Response(403)
             w = self.work_for(request.url.params['id'])
+            if request.url.path.startswith('/internal') and self.fixture.visible_work is not None:
+                w = self.fixture.visible_work
             return httpx.Response(200, json={'work': w}) if w else httpx.Response(404)
         if request.url.path == '/works.create':
             self.assertEqual(request.headers['Authorization'], 'Bearer '+self.cfg.customer_create_token.get_secret_value())
@@ -82,6 +84,23 @@ class CustomerTicketTest(unittest.TestCase):
 
     def service(self):
         return CustomerTickets(self.cfg, self.client, self.account, self.workspace)
+
+    def test_customer_attributes_are_from_own_session_and_displayed_in_sidebar(self):
+        self.fixture.work['admin_only'] = 'ADMIN_METADATA_ONLY'
+        self.fixture.visible_work = {k: v for k, v in self.fixture.work.items() if k != 'admin_only'}
+        self.fixture.visible_work['custom_fields'] = {'tnt__request': '設定確認'}
+        fields = {field.key: field.value for field in self.service().attributes_for('TKT-1')}
+        self.assertEqual(set(fields), set(self.fixture.visible_work))
+        self.assertNotIn('ADMIN_METADATA_ONLY', str(fields))
+        with self.route_client() as (client, _, _):
+            response = client.get('/support/customer/?workspace=REV-One&ticket=TKT-1')
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('class="ticket-detail-layout"', response.text)
+            self.assertIn('ticket-attribute-sidebar', response.text)
+            self.assertIn('data-ticket-attribute="custom_fields"', response.text)
+            self.assertNotIn('ADMIN_METADATA_ONLY', response.text)
+            self.fixture.rev_denied = True
+            self.assertEqual(client.get('/support/customer/?workspace=REV-One&ticket=TKT-1').status_code, 404)
 
     def test_create_binds_reporter_workspace_owner_and_replay(self):
         service = self.service()
