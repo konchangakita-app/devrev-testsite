@@ -1228,7 +1228,7 @@
     "article_launcher_verified": true,
     "logout_removes_launcher_and_denies_session": true,
     "outbound_test_message_sent": true,
-    "validation_report": "docs/support-customer-plug-validation.md",
+    "validation_report": "docs/support-brand-test-production-validation.md",
     "surface_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:plug_setting/2",
     "brand_id": "don:core:dvrv-jp-1:devo/6M2YuzjOnn:brand/1",
     "round_trip_conversation": "CONV-219",
@@ -1239,6 +1239,10 @@
     "cx_agent_name": "Brand Test CXエージェント",
     "cx_deployment_workflow": "don:integration:dvrv-jp-1:devo/6M2YuzjOnn:workflow/82",
     "portal_preferred_locale": "ja-JP",
-    "portal_japanese_published": true
+    "portal_japanese_published": true,
+    "production_conversation": "CONV-221",
+    "runtime_commit": "5901823",
+    "production_deployment": "dpl_4XGCPs2n3schBNiCXe5LSWGBBvQP",
+    "production_CX_round_trip_verified": true
   }
 }

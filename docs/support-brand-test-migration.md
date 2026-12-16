@@ -1,5 +1,7 @@
 # Brand Testへの移行調査・手順
 
+**最新結果: 専用CX応答を含め本番設置完了。** [本番検証報告](support-brand-test-production-validation.md)と[他組織向け再現手順](support-brand-plug-runbook.md)を参照。以下は未確定だった時点も含む時系列の調査記録であり、現在状態は本番検証報告を優先する。
+
 ## 2026-12-17: 日本語化と送受信検証（本番サイト切替前）
 
 - PATによる設定作業で、専用portal_preferences/1へja-JPを公開言語として追加し、preferred_localeをja-JPへ変更。英語も保持した。API読み戻しで確認し、共通ポータル全応答の不変をassertした。

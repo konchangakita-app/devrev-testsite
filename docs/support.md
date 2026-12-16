@@ -262,3 +262,7 @@ Revオペレーターの読み取りに加え、下記の公開回答送信を�
 サーバーは既存AATから5分の本人Revセッションを発行します。ブラウザに渡すのは短命の本人セッションだけで、AAT／PATは渡しません。氏名・メール・所属の更新や匿名ユーザー作成のためのtraits送信は行いません。認証できない場合は匿名で初期化せず再試行を案内します。SDKのfetchSessionTokenで更新し、ログアウト時にはshutdownします。
 
 CSPのPLuG許可はcustomerページに限定し、SDKスクリプトの配信元を固定します。セッション録画は無効です。新規チケット起票やDevユーザー返信の有効化とは独立しています。
+
+### Brand Test専用PLuGの再現資料
+
+専用PLuG・Portal日本語化・surface付きAAT本人認証・共通スターター除外・ブランド限定CX配備の手順は[support-brand-plug-runbook.md](support-brand-plug-runbook.md)、本番検証結果は[support-brand-test-production-validation.md](support-brand-test-production-validation.md)を参照。認証情報を含まない[リクエスト例](examples/brand-plug-api-requests.json)と[専用CXガイダンス](examples/brand-test-cx-guidance.md)を同梱している。

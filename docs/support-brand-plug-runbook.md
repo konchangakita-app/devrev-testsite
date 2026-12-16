@@ -7,6 +7,7 @@
 - Brand、専用Portal、専用PLuG設定を同じ組織へ作る。既存の共通PLuGは再利用・付け替えしない。
 - 設定作業: 許可された管理者PATをメモリで使用する。チャット/本番サーバーへPATを登録しない。
 - 実行時: サーバー内AATからログイン本人の短期Revセッションを発行。SDKには公開アプリIDと短期セッションだけを渡す。
+- 本リポジトリはkon-jp向けの組織検証・グループ/ユーザー対応を持つ。他組織へ実装を移す際はKON_JP_TENANT相当の許可組織設定、AAT、本人external_ref、閲覧グループを対象組織へ合わせる。ID例の置換だけで既存実装が他組織に接続できるとは扱わない。
 - **重要**: `rev_info.surface_id`に専用PLuGのDONを指定する。SDKのapp_idだけを変えても、既存セッションではブランドなしの会話が作成され得る。
 - 日本語設定はPortalとPLuGで独立。組織の表示言語やSDKのlocaleだけではPortal本体の言語登録は完了しない。
 
@@ -126,3 +127,29 @@ kon-jpのCONV-219では、新規EU送信→Brand Test所属/AI未割当をAPI確
 8. 新規会話で検証する。過去にレストランAIが割り当てられた検証会話には新しいフローを遡及適用しない。
 
 この基本エージェントは接続・問い合わせ案内用。A/B記事のブランド移行と検索認可の検証は別工程であり、全記事の利用を許可していない。既存UIに記事A/Bが見えることと、エージェント検索で使えることは別。
+
+### 配布用セット
+
+- この手順書: 全体構成、API、認証、スターター対策、CX配備、合格条件、復旧。
+- [APIリクエスト例](examples/brand-plug-api-requests.json): IDと認証情報を分離した汎用JSON。既存配列へのマージとプレースホルダー置換が必要。
+- [CXガイダンス](examples/brand-test-cx-guidance.md): デモ用案内・禁止操作・日本語方針。
+- [kon-jpの作業記録](support-brand-test-migration.md): 実ID、試行と結果、適用範囲。
+- [本番検証報告](support-brand-test-production-validation.md): デプロイ・会話・認証境界の証拠。
+- 実装と単体検証: sites/support/plug.py、sites/support/tickets.py、tests/test_support_plug.py。
+
+### 今回判明した失敗例
+
+| 症状 | 原因・対応 |
+|---|---|
+| PLuGスイッチが操作不可 | ブランドに紐づくPLuG設定が存在しない。専用設定をAPI作成し接続する |
+| 言語メニューに英語だけ | Portalのsupported_languagesへAPI追加しpreferred_localeを変更する |
+| 新PLuGでも会話brandが空 | AATからの短期本人セッションにsurface_idがない |
+| surface_idで400 invalid_field | 公開認証APIではなく内部auth-tokens.createを使う |
+| WebComponents Order 0で400 | 表示順は1始まり |
+| スターター更新のdiscriminatorエラー | typeとstarter_message_nudge_typeの両方を実データと同じ種別にする |
+| エージェント作成403 | ブランドspaceだけでなく知識のブランドcaveatも必要。権限/反映も確認 |
+| workflow-versions.createで既存draftエラー | workflows.createが初期draftを自動作成。listで再利用 |
+| 初回active要求直後に状態がactiveでない | 非同期反映。読み取りでactiveを確認し、公開済み版のstepsを再更新しない |
+| 検証文字列の一部がNo accessになる | TKT/PROD等に似た文字列をUIがオブジェクト参照として描画する場合がある。内容の秘匿漏れではないが、検証マーカーは英字だけにする |
+
+検証履歴の古い会話は残る。スターター除外前のレストランAI応答を削除/書き換えない。新規会話が専用CXへ接続されることを確認する。

@@ -1,0 +1,47 @@
+{
+  "description": "Reusable request shapes. Replace placeholders from GET responses. Merge existing languages; preserve starter conditions. Never place PAT/AAT here.",
+  "create_plug": {
+    "method": "POST", "path": "/internal/plug-settings.create",
+    "body": {
+      "name": "<BRAND_SUPPORT_NAME>", "status": "draft", "brand": "<BRAND_DON>",
+      "locale": "ja-JP", "disable_plug_chat_window": false,
+      "web": {
+        "styling": {"launcher": {"alignment": "right", "spacing": {"bottom": "20px", "side": "20px"}}},
+        "tabs": [{"type": "home", "enabled": true, "order": 1}, {"type": "conversations", "enabled": true, "order": 2}],
+        "components": [{"type": "welcome", "enabled": true, "order": 1, "greeting": "お問い合わせをお手伝いします"}, {"type": "create_conversation", "enabled": true, "order": 2, "text": "チャットを開始", "description": "サポートへのお問い合わせ"}]
+      }
+    }
+  },
+  "connect_portal": {
+    "method": "POST", "path": "/internal/portals.update",
+    "body": {"id": "<PORTAL_DON>", "configuration": {"plug_widget_enabled": true, "plug_widget_app_id": "<PLUG_SETTING_DON>"}}
+  },
+  "add_portal_japanese_to_initial_english_only_portal": {
+    "method": "POST", "path": "/internal/portals.update",
+    "body": {"id": "<PORTAL_DON>", "preferred_locale": "ja-JP", "supported_languages": [{"language_code": "en-US", "is_published": true}, {"language_code": "ja-JP", "is_published": true}]}
+  },
+  "publish_new_japanese_plug": {
+    "method": "POST", "path": "/internal/plug-settings.update",
+    "body": {"id": "<PLUG_SETTING_DON>", "supported_languages": [{"language_code": "ja-JP", "is_published": true}], "published_languages": ["ja-JP"]}
+  },
+  "mint_own_session_with_server_aat": {
+    "method": "POST", "path": "/internal/auth-tokens.create",
+    "body": {"rev_info": {"user_ref": "<SIGNED_IN_USERS_EXISTING_EXTERNAL_REF>", "surface_id": "<PLUG_SETTING_DON>"}, "expires_in_mins": 5, "requested_token_type": "urn:devrev:params:oauth:token-type:session"}
+  },
+  "starter_exclusion_operand_to_and_with_saved_original_condition": {
+    "type": "condition", "condition_type": "plug_setting_id", "operator": "neq", "value": "<PLUG_SETTING_DON>"
+  },
+  "create_cx": {
+    "method": "POST", "path": "/internal/ai-agents.create",
+    "body": {
+      "name": "<BRAND_CX_NAME>", "goal": "<VERIFIED_SUPPORT_GOAL>", "guidance": "<REVIEWED_GUIDANCE>", "space": "<BRAND_SPACE_DON>", "access_level": "public",
+      "knowledge": {"include_all_objects": false, "objects": [{"object_type": "article", "caveats_v2": [{"key": {"attribute": "brands", "object": "target"}, "operator": "intersects", "value": {"type": "id_list", "id_list_value": ["<BRAND_DON>"]}}]}]},
+      "memory_config": {"memory_store_enabled": false, "recall_chats_enabled": false}
+    }
+  },
+  "publish_cx": {"method": "POST", "path": "/internal/ai-agents.update", "body": {"id": "<CX_AGENT_DON>", "publish_changes": true}},
+  "deployment_trigger_filter": {
+    "type": "group", "logical_operator": "and", "negate": false,
+    "conditions": [{"type": "rule", "operator": "equals", "operands": [{"type": "jsonata_expression", "value": "($b := $get('conversation_created_1', 'output').brand; $type($b) = 'object' ? $b.id : $b)"}, {"type": "literal", "value": "<BRAND_DON>"}]}]
+  }
+}
