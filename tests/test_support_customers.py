@@ -17,6 +17,7 @@ TENANT, USER, WS, ACCOUNT = (operator_fixtures.TENANT, operator_fixtures.USER,
                              operator_fixtures.WS, operator_fixtures.ACCOUNT)
 PART = f'don:core:{TENANT}:product/Support'
 OWNER = f'don:identity:{TENANT}:devu/Support'
+CREATOR = f'don:identity:{TENANT}:svcacc/SiteWriter'
 
 
 class CustomerTicketTest(unittest.TestCase):
@@ -32,7 +33,7 @@ class CustomerTicketTest(unittest.TestCase):
         self.cfg.customer_reply_tickets = [f'don:core:{TENANT}:ticket/1', f'don:core:{TENANT}:ticket/100']
         self.cfg.customer_create_part = PART
         self.cfg.customer_create_owner = OWNER
-        self.cfg.customer_create_token = SecretStr(operator_fixtures.jwt(OWNER))
+        self.cfg.customer_create_token = SecretStr(operator_fixtures.jwt(CREATOR))
         self.cfg.page_groups = {'customer': [operator_fixtures.GROUP]}
         self.fixture.work['reported_by'] = [{'id': USER}]
         self.fixture.work['account'] = {'id': ACCOUNT}
@@ -85,7 +86,7 @@ class CustomerTicketTest(unittest.TestCase):
                     'reported_by': [{'id': u} for u in data['reported_by']],
                     'owned_by': [{'id': u} for u in data['owned_by']], 'visibility': {'label': 'external'},
                     'account': {'id': ACCOUNT}, 'rev_org': {'id': WS}, 'applies_to_part': {'id': PART},
-                    'created_by': {'id': OWNER}, 'shared_with': [],
+                    'created_by': {'id': CREATOR}, 'shared_with': [],
                     **self.create_corruption}
             self.created.append(work)
             if self.lose_create:
@@ -200,6 +201,15 @@ class CustomerTicketTest(unittest.TestCase):
             with self.assertRaises(HTTPException) as uncertain:
                 service.create(self.writer, 'Question', 'Details', 'a'*32)
             self.assertEqual(uncertain.exception.status_code, 502)
+
+    def test_personal_dev_credential_cannot_enable_customer_creation(self):
+        cfg = self.cfg.model_copy(update={'customer_create_token': SecretStr(operator_fixtures.jwt(OWNER))})
+        service = CustomerTickets(cfg, self.client, self.account, self.workspace)
+        self.assertFalse(service.can_create())
+        with self.assertRaises(HTTPException) as denied:
+            service.create(self.writer, 'Question', 'Details', 'a'*32)
+        self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual(self.created, [])
 
     def test_create_disabled_scope_and_foreign_writer_are_rejected(self):
         service = self.service()

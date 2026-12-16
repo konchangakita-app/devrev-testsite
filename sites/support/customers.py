@@ -39,7 +39,7 @@ class CustomerTickets(PreviewTickets):
                     and self.cfg.customer_create_part.split(":")[2:4] == tenant
                     and self.cfg.customer_create_owner.split(":")[2:4] == tenant
                     and len(subject) == 5 and subject[2:4] == tenant
-                    and subject[4].split("/")[0] in {"devu", "svcacc"})
+                    and subject[4].split("/")[0] == "svcacc")
 
     def authorized_work(self, display_id: str) -> dict:
         metadata = self.work_for(display_id, self.account, workspace_id=self.workspace.devrev_id)
