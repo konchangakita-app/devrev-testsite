@@ -1,8 +1,8 @@
 # kon-jp 本番用設定一覧
 
-調査日: 2026-12-16（JST）。状態: **専用Revグループ・初期3ユーザー・合成A/B記事をDevRevへ設定済み。Webサイト側は未適用・未デプロイ。**
+調査日: 2026-12-16（JST）。状態: **3会員を本番サイトへ登録し、問い合わせ／回答ページと記事A/Bをデプロイ済み。実ログインでの確認結果は[本番公開検証](support-kon-jp-production-validation.md)を参照。**
 
-[機械照合用JSON](config/support-kon-jp-production.json)に、確認したID・候補・未設定項目と、全機能無効の追加設定案を保存した。[初期設定と実API検証結果](support-kon-jp-initial-provisioning.md)も参照。このJSONは台帳であり、アプリが自動で読む設定ファイルではない。proposed_settingsだけでも、そのまま本番へ一括投入しない。既存のアカウント・資格情報を上書きする完全な環境設定ではない。
+[機械照合用JSON](config/support-kon-jp-production.json)に、確認したID・候補・未設定項目と、初期設定案および今回の適用設定を保存した。[初期設定と実API検証結果](support-kon-jp-initial-provisioning.md)も参照。このJSONは台帳であり、アプリが自動で読む設定ファイルではない。proposed_settingsは記事・ページ閲覧のみ有効。既存の基本設定を含まないため、そのまま全環境設定として投入しない。既存のアカウント・資格情報を上書きする完全な環境設定ではない。
 
 ## 対象と反映状況
 
@@ -14,12 +14,12 @@
 | GitHub | `konchangakita-app/devrev-testsite` |
 | Vercel Project | `devrev-testsite` / `prj_KLo1g91l2NkD1u72cq287mEI38D1` |
 | 本番入口 | https://devrev-testsite.vercel.app/support/ |
-| 稼働デプロイ | `dpl_2U7FvGocguh5KBG2inC84EFPFxTv`、READY、production |
-| 稼働コミット／GitHub main | `8c7ccbae4417e88a373ac71843d5ff6497b279a7` |
+| 稼働デプロイ | `dpl_J6MsoP4s2pZ2BxrkmVPekkTeXKmZ`、READY、production |
+| 稼働コミット／GitHub main | `d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72` |
 | 調査開始時のローカルHEAD | `de4bd1d6c913b3a7da9162104d444ccda8958561` |
-| 未反映の実装・記録 | 上記ローカルHEADまで10コミット。今回の台帳更新はこの数に含まない |
+| 反映した実装 | 最新コードをmainへプッシュし、Production設定を反映してデプロイ済み |
 
-VercelのプロジェクトID・稼働デプロイ・GitHub連携先をAPIで照合した。同名プロジェクトという推測だけでは判断していない。コードのプッシュ・新規デプロイは今回行っていない。
+VercelのプロジェクトID・稼働デプロイ・GitHub連携先をAPIで照合した。同名プロジェクトという推測だけでは判断していない。コードをプッシュし、本番環境変数の登録後に再デプロイした。
 
 個人PATを社員の本番認証には採用しない。Dev認証方式と権限解除の反映時間の運用は後続検討とし、今回はRevの問い合わせ・回答ページの設定準備を先行する。社員Revアカウントの新設や内部記事のRev公開はこの台帳で承認・実施したものではない。
 
@@ -51,7 +51,7 @@ VercelのプロジェクトID・稼働デプロイ・GitHub連携先をAPIで照
 
 既存の検証対象Workspace（親Account account/1Byv5fhJY）に関連付け、本人セッションと閲覧を確認した。初期OPの委託範囲案はこの1件だけで、他のWorkspaceは自動登録していない。
 
-**サイト会員／SUPPORT_PRODUCTION_ACCOUNTSとの対応は未登録・未照合。** Productionの既存キーは保全対象。選択した設定値の取得応答にvalueが含まれず、その内容は確認できなかった。今回作成したのはDevRevのRevユーザーであり、サイトのログインアカウントではない。
+**サイト会員3件とSUPPORT_PRODUCTION_PAGE_ACCOUNTSの対応を登録済み。** 既存のPREVIEW_ACCOUNTS／PRODUCTION_ACCOUNTSは機密値を読み戻せないため上書きせず、新しい追加会員設定を併用する。ユーザー名は指定の+メールアドレス。個別パスワードと招待URLはmacOSキーチェーンに保存し、台帳・Gitへ記録しない。
 
 参考として、従来テストRev revu/1EqomwJXyの既存4 Workspace・本人起票の顧客公開チケット25件はJSONに残した。この従来Revには今回の初期役割を付与せず、回答対象にも自動登録していない。
 
@@ -96,19 +96,20 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 
 初期の回答対象は、選んだチケットへのDevRev側の共有と、サイトの回答allowlistの両方を設定する。新しい起票が自動で回答対象に追加される実装ではない。初期運用では共有とallowlistの追加を管理側で行う。Reported by・Ownerをオペレーターへ変更してアクセスを付与しない。
 
-## 5. 環境変数の追加差分案
+## 5. 環境変数の適用状態
 
-下表のSUPPORT_接頭辞はすべて必要。JSONのproposed_settingsはSupportSettingsのフィールド名で保存している。値は将来の投入案であり、現時点では適用していない。
+下表のSUPPORT_接頭辞はすべて必要。JSONのproposed_settingsはSupportSettingsのフィールド名で保存している。記事とページ閲覧の設定を適用済み。空の任意項目はコード既定値を利用し、未設定の起票資格情報などは後続で確定する。
 
-| 環境変数 | 台帳の初期値 | 有効化に必要な対応 |
+| 環境変数 | 現在値 | 確認・残件 |
 | --- | --- | --- |
-| SUPPORT_PAGE_SHELLS_ENABLED | false | グループ・会員対応後にtrue |
-| SUPPORT_PAGE_GROUPS | customerにgroup/24・25、operatorにgroup/26の実DON | 登録案を照合済み、環境への反映は未実施 |
+| SUPPORT_PAGE_SHELLS_ENABLED | true | 実ログインで確認済み |
+| SUPPORT_PAGE_GROUPS | customerにgroup/24・25、operatorにgroup/26の実DON | 本番適用済み |
+| SUPPORT_PRODUCTION_PAGE_ACCOUNTS | eu／si／opのサイト会員3件 | 既存2設定を保全して併用 |
 | SUPPORT_PAGE_SHELL_ACCESS | 空 | 個人指定への代替許可を使わない |
-| SUPPORT_PAGE_WORKSPACES_ENABLED | false | 対象Workspace照合後にtrue |
+| SUPPORT_PAGE_WORKSPACES_ENABLED | true | 初期Workspaceを実サイトで確認済み |
 | SUPPORT_CUSTOMER_TICKET_READS_ENABLED | false | 問い合わせ側の本人読み取り確認後にtrue |
 | SUPPORT_OPERATOR_TICKET_READS_ENABLED | false | 委託範囲・共有確認後にtrue |
-| SUPPORT_OPERATOR_WORKSPACE_ACCESS | 初期opのDON→REV-1Fsq9ZcVNの実DON | この1件のみ、サイト反映は未実施 |
+| SUPPORT_OPERATOR_WORKSPACE_ACCESS | 初期opのDON→REV-1Fsq9ZcVNの実DON | この1件のみ、本番適用済み |
 | SUPPORT_CUSTOMER_CREATES_ENABLED | false | 起票先・Part・Owner・資格情報の確認後にtrue |
 | SUPPORT_CUSTOMER_REPLIES_ENABLED | false | 対象Workspace・本人返信確認後にtrue |
 | SUPPORT_CUSTOMER_WRITE_WORKSPACES | 空配列 | 承認済み起票／追加返信先DON |
@@ -117,8 +118,8 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 | SUPPORT_CUSTOMER_CREATE_TOKEN | JSONに値を置かない | 専用サーバー資格情報を秘密情報ストアに登録 |
 | SUPPORT_OPERATOR_REPLIES_ENABLED | false | 本人名義の回答と再送確認後にtrue |
 | SUPPORT_OPERATOR_REPLY_TICKETS | 空配列 | 共有済みの初期回答対象チケットDON |
-| SUPPORT_ARTICLES_ENABLED | false | A/Bの公開先と本人取得確認後にtrue |
-| SUPPORT_ARTICLE_CATALOG | article/151→A、article/152→Bの実DON | 本人取得確認済み、サイト反映は未実施 |
+| SUPPORT_ARTICLES_ENABLED | true | A/B本文・検索と範囲外拒否を実サイトで確認済み |
+| SUPPORT_ARTICLE_CATALOG | article/151→A、article/152→Bの実DON | 本番の本人取得確認済み |
 | SUPPORT_ARTICLE_GROUPS | Aにgroup/27、Bにgroup/28の実DON、internalは空 | 直接所属と公開先を照合済み |
 | SUPPORT_ARTICLE_BODY_DOWNLOAD_HOSTS | 上記の確認済みホスト1件 | 本人での本文確認後に利用 |
 | SUPPORT_ARTICLE_RESOURCE_HOSTS | 空配列 | 元記事リンクを許可する場合だけ別途指定 |
@@ -128,33 +129,15 @@ Partはparts.listに存在し、Ownerはdev-users.listでactive・同一組織�
 | SUPPORT_STAFF_WORKSPACE_ACCESS | 空 | 同上 |
 | SUPPORT_STAFF_SELF_TOKENS | 空 | 個人PATは本番採用しない |
 
-新ページ関連キーは調査時点でProductionに未登録。既存のSUPPORT_MODE、SUPPORT_PREVIEW_ACCOUNTS、SUPPORT_PRODUCTION_ACCOUNTS、SUPPORT_PRODUCTION_REV_AAT、SUPPORT_PORTAL_DIRECTORY_TOKEN、およびチャット・Webhook関連キーは登録済みで、保全対象。値を確認できたという意味ではない。
+新ページ関連キーはProductionへ登録済み。ページ・Workspace・記事閲覧だけを有効にし、チケット読み取り／書き込みと社員認証は無効のまま。既存のSUPPORT_MODE、SUPPORT_PREVIEW_ACCOUNTS、SUPPORT_PRODUCTION_ACCOUNTS、SUPPORT_PRODUCTION_REV_AAT、SUPPORT_PORTAL_DIRECTORY_TOKEN、およびチャット・Webhook関連キーは登録済みで、保全対象。値を確認できたという意味ではない。
 
 既存アカウント対応JSONの選択取得を試みたが応答にvalueが含まれず、mode・登録アカウントの内容は未照合。ローカル.envのSupportSettingsはdisabled・アカウント0件であり、本番値として採用しない。資格情報の主体・組織・期限についても、登録有無の確認と実利用可能性を区別している。
 
-## 6. セルフチェック結果
+## 残る作業
 
-- dev-orgs.getの組織DONとslugがkon-jpに一致。
-- Vercelプロジェクト・本番エイリアスのデプロイ・GitHubリポジトリを照合。GitHub mainも別途ls-remoteで確認。
-- グループ・記事IDの重複なし。台帳内の全DONがkon-jpで、テスト組織DONの混入なし。新5グループ・3ユーザー・7件の所属・2記事を別の読み取り処理で再確認。
-- 全29 Workspaceで既存参照値から認証用contextを解決できた。
-- 既存テストRevの本人起票・顧客公開・所属Workspaceの条件で25件を照合。
-- 起票先の参考Partが存在し、参考Ownerがactive。
-- proposed_settingsを既存のSupportSettingsモデルで検証でき、追加機能フラグはすべてfalse。
-- 台帳にトークン・メール全文・パスワード・実顧客本文・署名URLを含めていない。初期記事は合成データのみ。
+- 顧客チケットの作成先Part・Owner、書き込み資格情報、許可Workspaceの確定。
+- オペレーターの専用検証チケット・ネイティブ共有と回答対象の許可設定。
+- チケット読み取りと各書き込み機能を段階的に有効化し、保存結果・範囲外拒否を確認。
+- 社員認証方式と権限解除の反映時間は後続検討。
 
-**初期のネイティブ設定とA/B実閲覧は確認済みだが、ready_for_activationはfalse。** サイト会員・ログイン設定、環境変数の反映、起票先と資格情報、チケット共有・回答対象が残っている。
-
-アプリコードの変更はないため、今回は設定スキーマと実APIで作成後の状態・本人閲覧を確認した。前回のアプリ回帰テスト106件成功は維持するが、この台帳の確認を本番受け入れテストの完了とは扱わない。
-
-## 7. 次の設定・公開順序
-
-1. 初期eu／si／opのサイト会員とSUPPORT_PRODUCTION_ACCOUNTSの対応を整備し、既存ユーザーを保全する。
-2. 台帳の実DONを追加環境設定へ反映する準備を行う。機能フラグはfalseを維持する。
-3. 起票Part／Owner・専用書き込み資格情報・起票対象Workspace・初期回答チケットと共有を確定する。
-4. 既存Rev AAT／ディレクトリ資格情報の主体・組織・期限を照合する。APIセルフチェックは既存サービス主体117の新しい短命AATを使ったもので、Production設定値の更新・照合完了とは区別する。
-5. レビューしたコードをプッシュ・デプロイする。追加フラグはfalseのまま、既存supportとログインの回帰を確認する。
-6. 問い合わせ・回答・記事の読み取りを限定対象で順に有効化し、実ログインと範囲外拒否を実画面で確認する。
-7. 起票・追加返信・公開回答を順に有効化し、本人・対象・1件だけの保存を確認する。
-
-切り戻しは新ページ・記事・各書き込みフラグをfalseへ戻す設定差分を用意し、デプロイ後の反映を確認する。既存アカウントや資格情報を空で上書きしない。Dev認証と解除反映時間の検討は、この設定準備と分けて継続する。
+切り戻しはページ・記事の有効化フラグをfalseにして再デプロイする。従来デプロイIDは本番公開検証記録に保存。会員やDevRev設定を削除する必要はない。

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "status": "native-groups-members-articles-provisioned-site-disabled",
-  "observed_at": "2026-12-16T03:16:52.218205+00:00",
+  "status": "production-pages-and-articles-enabled-ticket-writes-disabled",
+  "observed_at": "2026-12-16T04:03:17.123423+00:00",
   "target": {
     "devrev_org": "kon-jp",
     "devrev_tenant": "dvrv-jp-1:devo/6M2YuzjOnn",
@@ -9,10 +9,11 @@
     "vercel_project_id": "prj_KLo1g91l2NkD1u72cq287mEI38D1",
     "vercel_project_name": "devrev-testsite",
     "production_alias": "devrev-testsite.vercel.app",
-    "production_deployment_id": "dpl_2U7FvGocguh5KBG2inC84EFPFxTv",
-    "production_commit": "8c7ccbae4417e88a373ac71843d5ff6497b279a7",
-    "github_main_commit": "8c7ccbae4417e88a373ac71843d5ff6497b279a7",
-    "local_baseline_commit": "de4bd1d6c913b3a7da9162104d444ccda8958561"
+    "production_deployment_id": "dpl_J6MsoP4s2pZ2BxrkmVPekkTeXKmZ",
+    "production_commit": "d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72",
+    "github_main_commit": "d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72",
+    "local_baseline_commit": "de4bd1d6c913b3a7da9162104d444ccda8958561",
+    "previous_production_deployment_id": "dpl_2U7FvGocguh5KBG2inC84EFPFxTv"
   },
   "scope": {
     "initial": "Rev end users, SIer, and outsourced Rev operators",
@@ -81,7 +82,7 @@
     "article_internal": []
   },
   "proposed_settings": {
-    "page_shells_enabled": false,
+    "page_shells_enabled": true,
     "page_shell_access": {},
     "page_groups": {
       "customer": [
@@ -92,7 +93,7 @@
         "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:group/26"
       ]
     },
-    "page_workspaces_enabled": false,
+    "page_workspaces_enabled": true,
     "customer_ticket_reads_enabled": false,
     "operator_ticket_reads_enabled": false,
     "customer_creates_enabled": false,
@@ -107,7 +108,7 @@
         "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN"
       ]
     },
-    "articles_enabled": false,
+    "articles_enabled": true,
     "article_catalog": {
       "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/151": "A",
       "don:core:dvrv-jp-1:devo/6M2YuzjOnn:article/152": "B"
@@ -797,12 +798,10 @@
     }
   },
   "pending_required_for_activation": [
-    "Bind the three pilot identities to existing site membership records / configured accounts without overwriting existing users",
-    "Register reviewed page/article configuration in the production environment with all new feature flags disabled",
     "Confirm create Part/Owner, dedicated server write credential, and initial write workspaces",
     "Select initial operator reply ticket IDs and explicit native ticket shares",
-    "Verify the configured production credential values/expiry; the access test used a fresh five-minute AAT for existing service 117",
-    "Push and deploy reviewed implementation, check real site login, then enable features in phases"
+    "Enable ticket reads and writes in phases and check own identity, persistence and out-of-scope denial",
+    "Defer employee authentication and revocation propagation policy"
   ],
   "checks": {
     "unique_group_ids": true,
@@ -811,14 +810,16 @@
     "routing_part_exists": true,
     "routing_owner_active": true,
     "org_and_project_repository_match": true,
-    "all_new_flags_disabled": true,
+    "all_new_flags_disabled": false,
     "no_Dev_personal_tokens_in_proposal": true,
     "no_secret_values_exported": true,
     "external_writes_performed": true,
     "ready_for_activation": false,
-    "expected_native_changes": "five groups, three Rev users, seven scoped memberships, two synthetic articles and body artifacts",
+    "expected_native_changes": "five groups, three Rev users, seven scoped memberships, two synthetic articles and body artifacts; three dedicated empty support conversations for site account bindings",
     "initial_native_A_B_access_verified": true,
-    "site_or_Vercel_flags_changed": false
+    "site_or_Vercel_flags_changed": true,
+    "production_page_activation_complete": true,
+    "production_ticket_activation_complete": false
   },
   "production_base_configuration_inspection": {
     "source": "Vercel Production base settings, selected non-secret fields only",
@@ -836,7 +837,9 @@
         "value_available": false
       }
     },
-    "account_bindings_verified": false
+    "account_bindings_verified": true,
+    "additional_account_key": "SUPPORT_PRODUCTION_PAGE_ACCOUNTS",
+    "existing_sensitive_bindings_preserved": true
   },
   "inventory_observed_at": "2026-12-16T01:12:11.011243+00:00",
   "initial_members": [
@@ -850,7 +853,7 @@
         "REV_KB_A_Readers"
       ],
       "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
-      "site_account_mapping_verified": false
+      "site_account_mapping_verified": true
     },
     {
       "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/1BPGtGqs",
@@ -862,7 +865,7 @@
         "REV_KB_A_Readers"
       ],
       "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
-      "site_account_mapping_verified": false
+      "site_account_mapping_verified": true
     },
     {
       "id": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revu/KUZP2fJ5",
@@ -875,7 +878,7 @@
         "REV_KB_B_Readers"
       ],
       "workspace": "don:identity:dvrv-jp-1:devo/6M2YuzjOnn:revo/1Fsq9ZcVN",
-      "site_account_mapping_verified": false
+      "site_account_mapping_verified": true
     }
   ],
   "initial_article_assignments": [
@@ -1094,5 +1097,49 @@
       "no_Customer_Admin_grant": true,
       "passed": true
     }
+  },
+  "production_page_deployment": {
+    "code_commit": "d0bcd62d84bd04e05ba48f1f0f6c33e71e34ce72",
+    "deployment_id": "dpl_J6MsoP4s2pZ2BxrkmVPekkTeXKmZ",
+    "base_url": "https://devrev-testsite.vercel.app",
+    "credential_store": "macOS Keychain",
+    "credential_service": "devrev-testsite-support-pilot",
+    "invitation_keychain_account": "support-site-access",
+    "site_users_created": 3,
+    "existing_site_users_preserved": 16,
+    "personal_Dev_PAT_used": false,
+    "registered_keys": [
+      "SUPPORT_PAGE_SHELLS_ENABLED",
+      "SUPPORT_PAGE_SHELL_ACCESS",
+      "SUPPORT_PAGE_GROUPS",
+      "SUPPORT_PAGE_WORKSPACES_ENABLED",
+      "SUPPORT_CUSTOMER_TICKET_READS_ENABLED",
+      "SUPPORT_OPERATOR_TICKET_READS_ENABLED",
+      "SUPPORT_CUSTOMER_CREATES_ENABLED",
+      "SUPPORT_CUSTOMER_REPLIES_ENABLED",
+      "SUPPORT_CUSTOMER_WRITE_WORKSPACES",
+      "SUPPORT_OPERATOR_REPLIES_ENABLED",
+      "SUPPORT_OPERATOR_REPLY_TICKETS",
+      "SUPPORT_OPERATOR_WORKSPACE_ACCESS",
+      "SUPPORT_ARTICLES_ENABLED",
+      "SUPPORT_ARTICLE_CATALOG",
+      "SUPPORT_ARTICLE_GROUPS",
+      "SUPPORT_ARTICLE_RESOURCE_HOSTS",
+      "SUPPORT_ARTICLE_BODY_DOWNLOAD_HOSTS",
+      "SUPPORT_STAFF_ENABLED",
+      "SUPPORT_STAFF_TICKET_READS_ENABLED",
+      "SUPPORT_STAFF_REPLIES_ENABLED",
+      "SUPPORT_STAFF_WORKSPACE_ACCESS",
+      "SUPPORT_PRODUCTION_PAGE_ACCOUNTS"
+    ],
+    "enabled_flags": [
+      "page_shells_enabled",
+      "page_workspaces_enabled",
+      "articles_enabled"
+    ],
+    "ticket_reads_enabled": false,
+    "ticket_writes_enabled": false,
+    "staff_enabled": false,
+    "validation_report": "docs/support-kon-jp-production-validation.md"
   }
 }

@@ -73,3 +73,7 @@ ArticleReaderへの接続であり、本番Webサイトのログイン操作で�
 設定JSONのPAGE_GROUPS、ARTICLE_GROUPS、ARTICLE_CATALOG、初期OPのWorkspace対応に実DONを反映した。全ての機能有効化フラグはfalseのまま。内部記事はカタログへ含めず、社員の個人PATも設定していない。
 
 次は、eu／si／opのサイト会員・本番ログイン設定の対応付けと、追加環境設定の反映準備。起票用Part／Owner・専用書き込み資格情報・初期チケット共有／回答allowlistは別途確定する。Dev認証と解除反映時間の検討は、ユーザー指定どおり後続事項とする。
+
+## 後続の本番サイト反映
+
+この記録はネイティブ設定時点の結果。その後、3会員のサイト登録・本番設定・デプロイと実ログイン検証を完了した。[本番公開検証](support-kon-jp-production-validation.md)を参照。
