@@ -47,6 +47,7 @@ class SupportSettings(BaseSettings):
     mode: Literal["disabled", "demo", "agent-preview", "conversation-preview", "conversation-production", "ticket-local"] = "disabled"
     preview_accounts: list[PreviewAccount] = Field(default_factory=list)
     production_accounts: list[PreviewAccount] = Field(default_factory=list)
+    production_page_accounts: list[PreviewAccount] = Field(default_factory=list)
     page_shells_enabled: bool = False
     page_shell_access: dict[str, list[Literal["customer", "operator"]]] = Field(default_factory=dict)
     page_groups: dict[Literal["customer", "operator"], list[str]] = Field(default_factory=dict)
@@ -147,7 +148,7 @@ class SupportSettings(BaseSettings):
     @property
     def configured_accounts(self) -> list[PreviewAccount]:
         if self.production_read_only:
-            return [*self.preview_accounts, *self.production_accounts]
+            return [*self.preview_accounts, *self.production_accounts, *self.production_page_accounts]
         return self.preview_accounts
 
     @property
