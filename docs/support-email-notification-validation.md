@@ -1,4 +1,6 @@
-# kon-jp メール通知設定と受付メール検証（2026-12-17〜18）
+# kon-jp メール通知設定と受付メール検証（2026-12-17〜19）
+
+公式仕様と機能区分の一覧は[support-email-notification-specification.md](support-email-notification-specification.md)を参照。TKT-366の変換・未着・条件照合は本書末尾に記録。
 
 ## 確定した設定と結果
 
@@ -441,3 +443,33 @@ Gmailでは+アドレスと通常アドレスが同じ受信箱に集まるた�
 2通の違いを確認する目的で、担当者メールを止める変更は不要。今回も停止していない。対象外だった363に更新通知が届いたことは、自動受付フローが誤発火した証拠ではなく、通常の担当者割り当て通知だった。
 
 停止はWF-83をpausedにする。検証用件名へのロールバックが必要なら、保存した83.1を元に新しいドラフトを作成し、差分確認後に公開する。旧セットアップ用一時スクリプト（83.1を想定）をそのまま再実行しない。今回アプリコード変更・デプロイなし。本記録はユーザーの指示によりコミット対象とする。
+
+## PLuG会話のチケット化そのものによるメール検証（2026-12-19）
+
+ユーザーの明示指示により、以前確認画面で保留していたCONV-223のチケット変換を実行。管理画面の確認「進む」からJOB-274が開始し、画面で進捗100%・完了を確認した。顧客本人のポータル／PLuG詳細は開かず、追加メッセージや返信は投稿していない。
+
+- 変換先：TKT-366「Ticket created from conversation CONV-223」。
+- チケット作成日時：2026-12-19 11:33:05.631 JST（02:33:05.631 UTC）。
+- created_by：管理Dev devu/1。既存会話を標準UIで変換したもので、+euが新しいチケットフォームを送った経路ではない。
+- reported_by：konchangakita+eu@gmail.com（revu/30u23epL）。
+- source_channel：plug。brand：Brand Test（brand/1）。workspace：work1（revo/1Fsq9ZcVN）。担当者：Unassigned（svcacc/3）。
+- works.getでTKT-366のlinksにis_converted_from→conversation/223、conversations.getでCONV-223のlinksにis_converted_to→ticket/366を確認。会話はstage=archived、state=closed。
+- 両者のexternal timelineを管理APIから取得し、次ページなしを確認。チケット側の公開コメント2件は、12/18 17:52:05のEU初回投稿と17:52:12のCXエージェント返信という既存履歴で、時刻・投稿者も一致。
+- 12/19 11:32以降の新しい公開コメントは会話・チケットとも0件。ポータル用受付WF-83はsource_channel=portal限定なので、このplugチケットに受付文は入っていない。
+- 新たな再割り当て、ステージ変更、公開返信、通知設定変更、メール送信API呼び出しはしていない。変換に伴う会話アーカイブ等の自動変更とは区別する。
+
+メール確認先は+eu。照合するのは12/19 11:33以降のCONV-223またはTKT-366に関するチケット化通知。12/18のCX返信メールや通常アドレス宛の担当者通知と区別する。メールの受信確認はユーザー側。ジョブ完了・相互リンク・報告者の確認はメール配送成功の証拠とは扱わない。変換完了時点では到達確認待ち。その後、ユーザーから時間経過後も未着との報告を受けた（次節）。
+
+### TKT-366未着後の通知条件照合
+
+ユーザーから時間経過後も未着との報告。ブラウザ再ログインなしで管理APIと現行ソースを照合した。
+
+- 実API：Convergence active、ticket_conv_link=true。顧客へのリンク通知の設定自体はON。notify_ticket_status_change_to_revuser=trueはステージ変更用で、作成受付を意味しない。
+- 実API：CONV-223→TKT-366はis_converted_to、逆方向はis_converted_from（link/357）。通常のis_related_toではない。
+- 現行ソース：devrev-snap-ins/devrev-converge/code/src/functions/convergence_handler/post_to_conversation.tsのtriggerAutomationSwitchはticket_conv_link=trueに加え、link.type=is_related_to、source.type=conversation、target.type=ticketを要求する。この条件に一致すると会話へリンク通知文を投稿する。今回の変換リンクは条件外。
+- 時間経過後のexternal timeline再取得でも、両オブジェクトに存在する公開コメントは12/18のEU初回投稿とCX返信のみ。変換開始後の新しい公開コメント0件、次ページなし。通知コメントが増えない結果は、リンク種別の条件差と整合する。
+- 現行ソースとkon-jpに実際に配置されたSnap-inコードの完全一致や内部実行ログは未確認。そのため「配送障害がない」「実行時にこの分岐で除外された」とログで確定したとは言わない。管理APIでメール送信ログを確認できたわけでもない。
+
+判断：通常リンク時の通知設定がONでも、チケットへの変換で同じ通知が出るとはいえない。今回の標準変換だけでは顧客メールの生成・到達を確認できなかった。確実にチケット化受付を通知するには、変換リンクと+eu／Brand Testを条件とする専用受付フローを設計するのが次の候補。ポータル専用WF-83のportal条件を単に外して広げない。リンクの付け替えや追加返信による再送は本検証では実施しない。
+
+照合ソース：devrev/devrev-snap-ins、cf4d175641ad70364902680132deec48d1b7b4bc（上記ファイルblob SHA 43b28ca9a16ca181a65be363249922df4012a67c）。内部ソースの転載なし。追加送信・設定変更なし。公式仕様照合資料と併せてユーザーの指示で記録をコミットする。
