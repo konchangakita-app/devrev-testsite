@@ -22,7 +22,13 @@
     </nav>
     {% if account %}
     <div class="account-controls">
-      <span aria-label="ログイン中のユーザー">{{ account.username }} · {% block account_role %}{{ 'Rev（お客様）' if account.role == 'rev' else 'Dev（サポート担当）' }}{% endblock %}</span>
+      <div class="account-identity">
+        <details class="account-email">
+          <summary aria-label="ログイン中のユーザー：{{ account.username }}（全文を表示）" title="{{ account.username }}"><span>{{ account.username }}</span></summary>
+          <div class="account-email-popup">{{ account.username }}</div>
+        </details>
+        <span class="account-role">{{ member_role_label }}</span>
+      </div>
       <form method="post" action="/support/logout">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="quiet" type="submit">ログアウト</button>

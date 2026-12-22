@@ -37,6 +37,7 @@ from .staff import StaffTickets, create_staff_session
 from .operators import OperatorTickets
 from .tickets import PreviewTickets, token_subject
 from .plug import customer_plug_app_id, issue_customer_plug_session
+from .member_identity import account_role_label
 
 ROOT = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=ROOT / "templates")
@@ -159,11 +160,17 @@ def require_account(account: OptionalAccount) -> SupportAccount:
 SignedIn = Annotated[SupportAccount, Depends(require_account)]
 
 
-def page_shells_for(cfg: SupportSettings, account: SupportAccount | None) -> tuple[str, ...]:
+def page_shells_for(cfg: SupportSettings, account: SupportAccount | None, request: Request | None = None) -> tuple[str, ...]:
     if not cfg.page_shells_enabled or account is None:
         return ()
     if cfg.page_groups:
-        pages = load_group_pages(account.devrev_user_id, cfg.page_groups, cfg.portal_directory_token.get_secret_value())
+        memberships = None
+        if request is not None:
+            if not hasattr(request.state, "support_memberships"):
+                request.state.support_memberships = {}
+            memberships = request.state.support_memberships
+        pages = load_group_pages(account.devrev_user_id, cfg.page_groups, cfg.portal_directory_token.get_secret_value(),
+                                 memberships=memberships)
         return tuple(page for page in pages if account.role != "dev" or not cfg.production_read_only or page == "operator")
     if account.devrev_user_id in cfg.page_shell_access:
         return tuple(cfg.page_shell_access[account.devrev_user_id])
@@ -177,17 +184,19 @@ def render(request: Request, template: str, *, status_code: int = 200, **context
         request.session["csrf"] = secrets.token_urlsafe(32)
     cfg = settings()
     current = context.get("account")
+    pages = context["page_shells"] if "page_shells" in context else page_shells_for(cfg, current, request)
     staff_view = cfg.production_read_only and ((current is not None and current.role == "dev")
                   or (current is None and not any(a.role == "rev" for a in cfg.configured_accounts)))
     return templates.TemplateResponse(
         request,
         template,
         {"csrf": request.session["csrf"], "demo": cfg.mode == "demo",
+         "member_role_label": account_role_label(cfg, current, memberships=getattr(request.state, "support_memberships", None)),
          "portal_url": f"{CUSTOMER_PORTAL}/directories" if cfg.production_read_only and not staff_view else None,
          "staff_production": staff_view,
          "chat_read_only": cfg.production_read_only and not cfg.production_chat_enabled,
          "conversation_creation_enabled": cfg.mode == "conversation-preview" or cfg.production_chat_enabled,
-         "page_shells": context["page_shells"] if "page_shells" in context else page_shells_for(cfg, context.get("account")),
+         "page_shells": pages,
          "tickets_enabled": False if staff_view else cfg.tickets_enabled,
          "ticket_local": cfg.mode == "ticket-local",
          "customer_plug_app_id": (customer_plug_app_id(cfg) if cfg.production_read_only
@@ -291,7 +300,7 @@ def render_page_shell(request: Request, account: SupportAccount | None, page: st
         raise HTTPException(404)
     if account is None:
         return RedirectResponse("/support/", status_code=303)
-    allowed_pages = page_shells_for(cfg, account)
+    allowed_pages = page_shells_for(cfg, account, request)
     if page not in allowed_pages:
         raise HTTPException(403, "このページを開く権限がありません。")
     workspaces = []

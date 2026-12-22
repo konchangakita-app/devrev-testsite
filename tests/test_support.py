@@ -95,6 +95,20 @@ class SupportPageShellTest(unittest.TestCase):
             self.assertNotIn("/support/customer/", response.text)
             self.assertEqual(staff.get("/support/customer/").status_code, 403)
 
+    def test_member_label_is_stable_across_pages(self):
+        for username, label, page in (
+            ("customer-a", "エンドユーザー", "customer"),
+            ("customer-b", "代理問い合わせ担当", "customer"),
+            ("staff-a", "サポート担当", "operator"),
+        ):
+            with self.subTest(username=username), TestClient(app, base_url="https://testserver") as client:
+                login(client, username)
+                for path in ("/support/", "/support/tickets", f"/support/{page}/"):
+                    response = client.get(path)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(f'<span class="account-role">{label}</span>', response.text)
+                    self.assertNotIn('<span class="account-role">お問い合わせ窓口</span>', response.text)
+
     def test_rev_can_be_explicitly_assigned_operator_shell(self):
         with patch.dict(os.environ, {
             "SUPPORT_PAGE_SHELL_ACCESS": json.dumps({"demo-rev-a": ["operator"]}),
@@ -103,7 +117,7 @@ class SupportPageShellTest(unittest.TestCase):
             login(self.client, "customer-a")
             response = self.client.get("/support/operator/")
             self.assertEqual(response.status_code, 200)
-            self.assertIn("customer-a · サポート担当", response.text)
+            self.assertIn('<span class="account-role">エンドユーザー</span>', response.text)
             self.assertNotIn("Rev（お客様）", response.text)
             self.assertEqual(self.client.get("/support/customer/").status_code, 403)
 

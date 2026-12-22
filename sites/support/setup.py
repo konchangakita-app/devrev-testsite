@@ -16,6 +16,9 @@ DEMO_USERS = (
     ("customer-b", "rev", "demo-rev-b", None),
     ("staff-a", "dev", "demo-dev-a", "窓口"),
     ("staff-b", "dev", "demo-dev-b", "運用"),
+    ("long.email.address.for.production.header.verification+customer@example.com", "rev", "demo-rev-long", None),
+    ("long.email.address.for.production.header.verification+partner@example.com", "rev", "demo-rev-partner", None),
+    ("long.email.address.for.production.header.verification+operator@example.com", "rev", "demo-rev-op", None),
 )
 
 

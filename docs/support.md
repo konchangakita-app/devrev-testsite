@@ -45,6 +45,10 @@ uvicorn app.main:app --host 127.0.0.1 --port 5020
 | `staff-a` | Dev | DEMO-101、DEMO-103、DEMO-104 |
 | `staff-b` | Dev | DEMO-102、DEMO-103、DEMO-104 |
 
+ヘッダーの立場はページ名ではなく本人の業務グループを表示する。本番では `SUPPORT_PAGE_GROUPS` に設定されたグループへの直接所属を確認し、`REV_EndUsers` は「エンドユーザー」、`REV_Partners` は「代理問い合わせ担当」、`REV_Operators` とDev本人は「サポート担当」とする。複数所属は併記し、取得失敗・該当なしは「立場未確認」とする。これは表示専用で、ページ・データの認可条件を変更しない。`groups.members.list` に加えて `groups.get` の読み取りを使用する。
+
+ローカルデモでは `customer-a` がエンドユーザー、`customer-b` が代理問い合わせ担当、`staff-a` / `staff-b` がサポート担当。長いメールアドレスの確認用として `long.email.address.for.production.header.verification+customer@example.com`、`+partner@example.com`、`+operator@example.com` も同じパスワードで利用できる。オペレーター確認用のページは `SUPPORT_PAGE_SHELL_ACCESS='{"demo-rev-op":["operator"]}'` と `SUPPORT_PAGE_SHELLS_ENABLED=true` を設定して有効化する。ローカルの立場は検証用IDに定義されており、メールアドレス文字列から推測しない。
+
 ```bash
 python -m unittest discover -s tests -p 'test_support.py' -v
 ```
