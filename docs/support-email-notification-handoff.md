@@ -2,6 +2,10 @@
 
 整理日：2026-12-22、計画更新：2026-12-23。対象：kon-jp。Brandは現在値の記録のみとし、比較・変更しない。既存記録の整理であり、この整理作業で設定変更・チケット作成・コメント投稿・メール送信は行っていない。受信確認はユーザーが行う。アプリ内通知は補助記録とし、合格判定はメールを対象にする。
 
+## 現在の優先範囲（2026-12-23更新）
+
+[+si起票者本人へのメール検証計画](support-reporter-email-validation-plan.md)を正とする。初回は+si単独報告者の標準ポータル起票で、作成直後の受付メールとDevRev UIからの公開返信メールを別々に確認する。test-team全員への通知、社内メール設定変更、Group割り当て・購読変更、WF-85実行は保留。Brandは変更しない。認証メールは1回送信済みでコード入力待ち。設定変更・起票・返信・検証はまだ開始しない。
+
 ## 確認したい動作
 
 | 受信者 | イベント | 確認したい動作 |
@@ -58,7 +62,7 @@
 
 ## 次回の検証順序
 
-現行方針（2026-12-23）：顧客は+eu／+si、サポート対応はTeam test-team。最初は+siで起票し、test-team全員へのメールを確認する。[全員通知の検証計画](support-test-team-email-validation-plan.md)を実施順の正とし、以下の個人担当優先案に代える。Brandは比較せず現在値を記録。まだ準備のみで、設定変更・起票・返信・WF実行は開始しない。
+以前の全員通知・個人担当優先案は保留。現行の実施順は冒頭の「+si起票者本人へのメール検証計画」を参照。以下は広い検証範囲の履歴として残す。
 
 以下の0〜3は過去の段階的検証案。現行の実施順・対象は上記「全員通知の検証計画」を優先する。
 
@@ -150,11 +154,15 @@
 
 ## 次のセッションへの開始指示
 
-> docs/support-test-team-email-validation-plan.md、docs/support-email-validation-startup.md、docs/support-email-notification-handoff.mdの順で読み、kon-jpのメール通知検証を引き継いでください。顧客は+eu／+si、対応チームはtest-teamです。最初は+si単独報告者で起票し、test-team関連Group/29の全メンバー（前回確認：devu/1、devu/3）のメール受信を個別に確認する計画です。サポート返信はDevRev UIから行い、OPサイトへのログインは不要。Brandは変更しません。まずORG接続・本人ログイン・+siのポータル利用権限・TeamとGroupの対応・購読・通知設定・WF83/84/85を読み取りで再確認し、残る準備と最初の1操作を提示してください。この引き継ぎ文だけでは設定変更や実測を開始せず、次セッションのユーザー指示の範囲で進めてください。WF-83は変更せず、+si単独報告者で対象外にします。WF-84は送信済みなので再送せず、WF-85のAPI起動は標準チケット通知とは独立ケースです。受信確認はユーザーが行い、受信箱を自動検索しないでください。
+> docs/support-reporter-email-validation-plan.md、docs/support-email-runtime-readiness.md、docs/support-email-notification-handoff.mdを読み、kon-jpの検証準備を引き継いでください。当面は+si本人の標準ポータル起票による受付メールと、DevRev UIからの公開返信メールの2ケースだけが対象です。test-team全員通知、社内通知設定変更、Groupや購読の変更、WF-85実行は保留。Brandを変更せず、WF-83は+si単独報告者で除外し停止・編集しないでください。WF-84の確認メールは再送しません。+si認証メールは1回送信済みですがログイン完了は未確認です。認証準備は承認済み、受信箱の自動検索は不可。設定変更・起票・返信・検証はこの引き継ぎだけで開始せず、その時点のユーザー指示に従ってください。
 
 ## 詳細記録
 
-- [現行：test-team全員へのメール検証計画](support-test-team-email-validation-plan.md)
+- [現行：+si起票者本人への受付・公開返信メール](support-reporter-email-validation-plan.md)
+
+- [最新：実行環境の確認結果と残る変更](support-email-runtime-readiness.md)
+
+- [保留：test-team全員へのメール検証計画](support-test-team-email-validation-plan.md)
 - [接続・設定・既存WFの準備記録](support-email-validation-startup.md)
 - [Send Emailとヘッダー設定のAPI確認](support-send-email-readonly-check.md)
 
